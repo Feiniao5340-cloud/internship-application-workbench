@@ -37,6 +37,6 @@ public class ParallelModelPool extends InternshipModel {
     }
     @Override public Map<String,Object> status(){var result=new java.util.LinkedHashMap<>(delegate.status());
         result.put("connectionReady",result.getOrDefault("ready",false));var check=selfTest;
-        result.put("selfTest",check);if("failed".equals(check.get("state"))){result.put("ready",false);result.put("message","模型自检未通过，请查看正反样例的判断原因");}
+        result.put("selfTest",check);if("failed".equals(check.get("state"))){result.put("ready",false);result.put("message","模型自检未通过，请查看产品与法务样例的判断原因");}
         result.put("active",active.get());result.put("waiting",waiting.get());result.put("maxConcurrent",concurrency);return result;}
 }

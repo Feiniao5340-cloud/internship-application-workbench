@@ -98,6 +98,37 @@ public class InternshipStore {
         }
         return visible;
     }
+    public synchronized boolean reuseRejected(String id,JSONObject settings,JSONObject listing) {
+        JSONObject e=get(id);if(e==null||e.optJSONObject("result")==null||!e.getJSONObject("result").optString("decision").equals("skip")
+                ||e.getJSONObject("result").optBoolean("pendingModel")||!e.optString("settingsHash").equals(InternshipPolicy.fingerprint(settings)))return false;
+        try {
+            Instant at=Instant.parse(e.optString("readAt",e.optString("updatedAt")));
+            if(!at.atZone(InternshipSchedule.ZONE).toLocalDate().equals(clock.instant().atZone(InternshipSchedule.ZONE).toLocalDate())||at.isAfter(clock.instant())||at.plusSeconds(7200).isBefore(clock.instant()))return false;
+        }catch(RuntimeException error){return false;}
+        JSONObject job=e.optJSONObject("job");if(job==null)return false;
+        for(String k:java.util.List.of("title","salary","city"))if(!listing.optString(k).isBlank()&&!listing.optString(k).replaceAll("\\s+","").equals(job.optString(k).replaceAll("\\s+","")))return false;
+        JSONObject round=read("round.json");if(!round.isEmpty()){round.put("cacheHits",round.optInt("cacheHits")+1);write("round.json",round);}return true;
+    }
+    public synchronized void rememberListingCard(String card,String id){
+        JSONObject map=read("listing-card-cache.json");String day=clock.instant().atZone(InternshipSchedule.ZONE).toLocalDate().toString();
+        for(String k:new java.util.ArrayList<>(map.keySet()))if(!k.startsWith(day+"|"))map.remove(k);
+        map.put(day+"|"+InternshipPolicy.hash(card),id);write("listing-card-cache.json",map);
+    }
+    public synchronized boolean reuseListingCard(String card,JSONObject settings){
+        String day=clock.instant().atZone(InternshipSchedule.ZONE).toLocalDate().toString();
+        String id=read("listing-card-cache.json").optString(day+"|"+InternshipPolicy.hash(card));
+        return !id.isBlank()&&reuseRejected(id,settings,new JSONObject());
+    }
+    public synchronized int listingPage(String source,JSONObject settings) {
+        String key=clock.instant().atZone(InternshipSchedule.ZONE).toLocalDate()+"|"+InternshipPolicy.fingerprint(settings)+"|"+InternshipPolicy.hash(source);
+        JSONObject cursor=read("listing-cursors.json").optJSONObject(key);return cursor==null?1:cursor.optInt("nextPage",1);
+    }
+    public synchronized void advanceListing(String source,JSONObject settings,int next) {
+        String day=clock.instant().atZone(InternshipSchedule.ZONE).toLocalDate().toString(),key=day+"|"+InternshipPolicy.fingerprint(settings)+"|"+InternshipPolicy.hash(source);
+        JSONObject cursors=read("listing-cursors.json");for(String k:new java.util.ArrayList<>(cursors.keySet()))if(!k.startsWith(day+"|"))cursors.remove(k);
+        cursors.put(key,new JSONObject().put("nextPage",Math.max(1,next)));write("listing-cursors.json",cursors);
+    }
+    public synchronized void listingExhausted(){JSONObject r=read("round.json");if(!r.isEmpty()){r.put("sourceExhausted",true);write("round.json",r);}}
     public synchronized String beginRound(int limit) {
         String id=java.util.UUID.randomUUID().toString();
         write("round.json",new JSONObject().put("id",id).put("startedAt",Instant.now().toString())
@@ -160,6 +191,7 @@ public class InternshipStore {
         if (history == null) history = new JSONArray();
         if (previous == null || !previous.optString("status").equals(entry.optString("status")))
             history.put(new JSONObject().put("at", clock.instant().toString()).put("status", entry.optString("status")));
+        if(!entry.has("readAt"))entry.put("readAt",previous!=null&&previous.optString("jdHash").equals(entry.optString("jdHash"))&&previous.optString("settingsHash").equals(entry.optString("settingsHash"))?previous.optString("readAt",previous.optString("updatedAt",clock.instant().toString())):clock.instant().toString());
         entry.put("history", history);
         entry.put("updatedAt", clock.instant().toString());
         all.put(id, entry);

@@ -1925,6 +1925,38 @@ public class PlaywrightManager {
     /**
      * 检查Playwright是否已初始化
      */
+    public static boolean ownsBrowserArguments(String[] args,Path profile) {
+        String expected="--user-data-dir="+profile.toAbsolutePath().normalize();
+        boolean matches=false;
+        for(String arg:args) {
+            if(arg.startsWith("--type="))return false;
+            if(arg.replace('/', '\\').equalsIgnoreCase(expected.replace('/', '\\')))matches=true;
+        }
+        return matches;
+    }
+    /** Called by a separate watchdog only while no send is in flight. Never enumerate by window title. */
+    public void abortOwnedBrowserForStall() {
+        // Windows ProcessHandle does not expose Chrome arguments on this machine. CIM does.
+        String profile=USER_DATA_DIR.toAbsolutePath().normalize().toString().replace("'","''");
+        String script="$ErrorActionPreference='Stop';$profile='"+profile+"';"
+                +"$owned=@(Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object {"
+                +"$line=$_.CommandLine;$match=[regex]::Match($line,'(?:^|\\s)(?:\"--user-data-dir=([^\"]+)\"|--user-data-dir=\"([^\"]+)\"|--user-data-dir=([^\\s\"]+))');"
+                +"$value=($match.Groups[1].Value+$match.Groups[2].Value+$match.Groups[3].Value);"
+                +"$match.Success -and $value -eq $profile -and $line -notmatch '(?:^|\\s)--type=' });"
+                +"if($owned.Count -ne 1){throw 'Browser identity is not unique'};"
+                +"$target=$owned[0];$again=Get-CimInstance Win32_Process -Filter ('ProcessId='+$target.ProcessId);"
+                +"if($again.CreationDate -ne $target.CreationDate -or $again.CommandLine -cne $target.CommandLine){throw 'Browser identity changed'};"
+                +"Stop-Process -Id $target.ProcessId -Force -ErrorAction Stop";
+        try {
+            String encoded=java.util.Base64.getEncoder().encodeToString(script.getBytes(java.nio.charset.StandardCharsets.UTF_16LE));
+            Process helper=new ProcessBuilder("powershell.exe","-NoProfile","-NonInteractive","-EncodedCommand",encoded)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            if(!helper.waitFor(10,java.util.concurrent.TimeUnit.SECONDS)){helper.destroyForcibly();throw new IllegalStateException("本平台浏览器身份检查超时，未扩大结束范围");}
+            if(helper.exitValue()!=0)throw new IllegalStateException("无法唯一核实本平台浏览器身份，未结束其他进程");
+        }catch(java.io.IOException e){throw new IllegalStateException("无法检查本平台浏览器进程",e);}
+        catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException("浏览器恢复已取消",e);}
+        browserClosed=true;
+    }
     public boolean isInitialized() {
         return playwright != null && context != null && bossPage != null && !browserClosed;
     }

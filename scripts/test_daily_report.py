@@ -49,6 +49,30 @@ class DailyReportTest(unittest.TestCase):
         self.assertEqual("重试成功", report["platforms"][1]["faults"][0]["retryResult"])
         self.assertIn("8秒", markdown(report))
 
+    def test_cross_day_resubmission_is_included_in_effective_total(self):
+        self.insert("claims", [("shixiseng", "repeat", "confirmed", "2026-10-21"), ("shixiseng", "repeat", "confirmed", "2026-10-23"), ("shixiseng", "first", "confirmed", "2026-10-23")])
+        platform = self.report()["platforms"][1]
+        self.assertEqual((2, 1, 1), (platform["confirmedDeliveries"], platform["firstTimeDeliveries"], platform["repeatDeliveries"]))
+
+    def test_old_site_badge_does_not_hide_later_actual_resubmission(self):
+        self.insert("rounds", [("earlier", "shixiseng", "2026-10-23T00:00:00Z", "{}"), ("later", "shixiseng", "2026-10-23T01:00:00Z", "{}")])
+        self.insert("claims", [("shixiseng", "repeat", "confirmed", "2026-10-22"), ("shixiseng", "repeat", "confirmed", "2026-10-23"), ("shixiseng", "badge-only", "confirmed", "2026-10-23")])
+        self.insert("candidates", [("shixiseng", "repeat", "earlier", json.dumps({"alreadySubmittedOnPlatform": True, "status": "complete"})), ("shixiseng", "repeat", "later", json.dumps({"status": "complete"})), ("shixiseng", "badge-only", "earlier", json.dumps({"alreadySubmittedOnPlatform": True, "status": "complete"}))])
+        report = self.report()
+        platform = report["platforms"][1]
+        self.assertEqual((1, 0, 1, 1), (platform["confirmedDeliveries"], platform["firstTimeDeliveries"], platform["repeatDeliveries"], platform["historicalStatusOnly"]))
+        self.assertIn("有效投递总数", markdown(report))
+
+    def test_later_retry_attempts_are_linked_without_hiding_each_failure(self):
+        events=[("boss","r","round_failed","模型失败","2026-10-23T00:00:00Z")]
+        for number in range(1,7):
+            events.append(("boss",f"r|retry-{number}","retry_started","等待重试",f"2026-10-23T0{number}:00:00Z"))
+            events.append(("boss",f"r|retry-{number}","round_failed","仍失败",f"2026-10-23T0{number}:01:00Z"))
+        events.append(("boss","r|retry-7","retry_succeeded","恢复","2026-10-23T07:01:00Z"))
+        self.insert("events",events);report=self.report()["platforms"][0]
+        self.assertEqual(7,report["faultCount"])
+        self.assertTrue(all("重试成功" in f["retryResult"] for f in report["faults"]))
+
     def test_report_is_read_only_and_missing_database_is_not_zero(self):
         before = hashlib.sha256(self.path.read_bytes()).hexdigest()
         self.report()

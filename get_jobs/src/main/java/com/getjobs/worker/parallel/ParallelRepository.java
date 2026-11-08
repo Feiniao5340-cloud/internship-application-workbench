@@ -11,6 +11,7 @@ import java.util.*;
 @Component
 public class ParallelRepository {
     private final String url;
+    private String countDay="";private int countTotal;private long countAt;
     private volatile java.util.function.Consumer<JSONObject> notification=e->{};
     public void onEvent(java.util.function.Consumer<JSONObject> consumer){notification=Objects.requireNonNull(consumer);}
     public ParallelRepository() {this(Path.of("data","parallel","workbench.db"));}
@@ -34,6 +35,7 @@ public class ParallelRepository {
         }catch(SQLException e){throw new IllegalStateException("并行状态读取失败",e);}
     }
     public synchronized void document(String platform,String name,JSONObject body) {
+        if(name.equals("records.json")||name.equals("round.json"))countAt=0;
         try(Connection c=open()) {
             c.setAutoCommit(false);
             try {
@@ -65,6 +67,34 @@ public class ParallelRepository {
         try(Connection c=open();PreparedStatement p=c.prepareStatement(q)){p.setString(1,platform);p.setString(2,round);try(ResultSet r=p.executeQuery()){while(r.next())result.put(r.getString(1),new JSONObject(r.getString(2)));}}
         catch(SQLException e){throw new IllegalStateException("候选快照读取失败",e);}return result;
     }
+    /** Same Beijing-day receipt definition as daily_report.py; history badges are not new sends. */
+    public synchronized int confirmedDeliveries(String day) {
+        if(day.equals(countDay)&&countAt!=0&&System.nanoTime()-countAt<500_000_000L)return countTotal;
+        Instant start=LocalDate.parse(day).atStartOfDay(RoundDispatcher.ZONE).toInstant(),end=start.plusSeconds(86400);
+        Set<String> historicalOnly=new HashSet<>(),actual=new HashSet<>(),confirmed=new HashSet<>();
+        try(Connection c=open()) {
+            c.setAutoCommit(false);
+            try(PreparedStatement p=c.prepareStatement("SELECT c.platform,c.job_id,c.body,r.started_at FROM candidates c JOIN rounds r ON r.id=c.round_id WHERE r.started_at>=? AND r.started_at<?")) {
+                p.setString(1,start.toString().replace("Z",""));p.setString(2,end.toString().replace("Z",""));
+                try(ResultSet rows=p.executeQuery()){while(rows.next()) {
+                    if(!Platforms.available(rows.getString(1)))continue;
+                    // ISO instants can have variable fractional precision; check the parsed boundary too.
+                    Instant at=Instant.parse(rows.getString(4));if(at.isBefore(start)||!at.isBefore(end))continue;
+                    String key=rows.getString(1)+"|"+rows.getString(2);JSONObject e=new JSONObject(rows.getString(3));
+                    if(e.optBoolean("alreadySubmittedOnPlatform"))historicalOnly.add(key);
+                    else if(e.optString("status").equals("complete"))actual.add(key);
+                }}
+            }
+            try(PreparedStatement p=c.prepareStatement("SELECT platform,job_id FROM claims WHERE day=? AND state='confirmed'")) {
+                p.setString(1,day);try(ResultSet rows=p.executeQuery()){while(rows.next()) {
+                    if(!Platforms.available(rows.getString(1)))continue;
+                    String key=rows.getString(1)+"|"+rows.getString(2);
+                    if(!historicalOnly.contains(key)||actual.contains(key))confirmed.add(key);
+                }}
+            }
+            c.commit();countDay=day;countTotal=confirmed.size();countAt=System.nanoTime();return countTotal;
+        }catch(Exception e){throw new IllegalStateException("今日有效投递总数读取失败，停止新增发送",e);}
+    }
     public synchronized boolean claim(String platform,String account,String job,String day) {
         try(Connection c=open()) {
             c.setAutoCommit(false);
@@ -80,6 +110,7 @@ public class ParallelRepository {
         }catch(Exception e){throw new IllegalStateException("投递占位失败，未发送",e);}
     }
     public synchronized void finishClaim(String platform,String account,String job,String day,String status) {
+        countAt=0;
         String state=status.equals("complete")?"confirmed":status.equals("screened")?"unsent":"uncertain";
         String query=state.equals("unsent")?"DELETE FROM claims WHERE platform=? AND account=? AND job_id=? AND day=? AND state='in_progress'":"UPDATE claims SET state=?,at=? WHERE platform=? AND account=? AND job_id=? AND day=?";
         try(Connection c=open();PreparedStatement p=c.prepareStatement(query)) {
@@ -92,6 +123,7 @@ public class ParallelRepository {
         catch(SQLException e){throw new IllegalStateException(e);}
     }
     public synchronized void resolveConfirmed(String platform,String job) {
+        countAt=0;
         try(Connection c=open();PreparedStatement p=c.prepareStatement("UPDATE claims SET state='confirmed',at=? WHERE platform=? AND job_id=? AND state IN ('in_progress','uncertain')")) {
             p.setString(1,Instant.now().toString());p.setString(2,platform);p.setString(3,job);p.executeUpdate();
         }catch(SQLException e){throw new IllegalStateException("人工核对结果无法写入投递占位，仍保持锁定",e);}
@@ -101,9 +133,9 @@ public class ParallelRepository {
         try(Connection c=open();PreparedStatement p=c.prepareStatement("INSERT INTO events VALUES(?,?,?,?,?,?)")) {
             p.setString(1,id);p.setString(2,platform);p.setString(3,round);p.setString(4,type);p.setString(5,message);p.setString(6,at);p.executeUpdate();
         }catch(SQLException e){throw new IllegalStateException("事件保存失败",e);}
-        if(Set.of("round_failed","round_expired","daily_limit","manual_delivery_failed","retry_started","retry_succeeded","retry_failed").contains(type)) {
+        if(Set.of("round_expired","daily_limit","retry_exhausted","retry_recovered").contains(type)) {
             JSONObject event=new JSONObject().put("id",id).put("type",type).put("round",round).put("platform",platform)
-                    .put("message",message).put("time",at).put("paused",!Set.of("round_expired","retry_started","retry_succeeded").contains(type));
+                    .put("message",message).put("time",at).put("paused",!Set.of("round_expired","retry_recovered").contains(type));
             try{notification.accept(event);}catch(RuntimeException e){org.slf4j.LoggerFactory.getLogger(getClass()).error("开发版桌面通知失败，事件已保存：{}",id,e);}
         }
     }

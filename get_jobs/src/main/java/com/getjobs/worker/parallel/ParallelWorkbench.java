@@ -35,10 +35,11 @@ public class ParallelWorkbench {
         var notifier=InternshipFailureNotifier.isolated(Path.of("data","parallel","notifications"),Path.of("..","显示投递异常通知.ps1"),notifications);
         repository.onEvent(notifier::report);
         if(repository.document("_global","profile").isEmpty())repository.document("_global","profile",InternshipPolicy.defaults());
-        JSONObject profile=profile();modelPool=new ParallelModelPool(model,2);
+        JSONObject profile=profile();modelPool=new ParallelModelPool(model,3);
         for(String id:Platforms.IDS) {
             if(repository.document(id,"config").isEmpty())repository.document(id,"config",new JSONObject().put("enabled",false).put("sendEnabled",false).put("resumeReady",false)
                     .put("maxScan",profile.getInt("maxScan")).put("maxSend",profile.getInt("maxSend")).put("intervalSeconds",profile.getInt("intervalSeconds")).put("refreshRounds",profile.getInt("refreshRounds")).put("keywords",profile.getJSONArray("keywords")));
+            if(!Platforms.available(id)){JSONObject retired=repository.document(id,"config");retired.put("enabled",false).put("sendEnabled",false);repository.document(id,"config",retired);}
             workers.put(id,new PlatformWorker(id,repository,this::profile,base,browser,modelPool,live,sending,modeling,protect));
             if(id.equals("job51")&&!repository.document(id,"config").optString("siteAdapter").equals(InternshipYingjiesheng.ADAPTER)) {
                 JSONObject c=repository.document(id,"config");c.put("siteAdapter",InternshipYingjiesheng.ADAPTER).put("resumeReady",false).put("sendEnabled",false).put("enabled",false);repository.document(id,"config",c);
@@ -74,19 +75,19 @@ public class ParallelWorkbench {
         result.put("development",true);result.put("liveEnabled",live);result.put("sendingEnabled",sending);result.put("modelEnabled",modeling);result.put("protectProductionAccounts",protect);
         result.put("notificationsEnabled",notifications);
         result.put("deadline",deadline);result.put("deadlineStopped",deadlineStopped||windowExpired());
-        result.put("maxConcurrentPlatforms",3);result.put("model",modelPool==null?Map.of():modelPool.status());result.put("schedule",dispatcher==null?Map.of():dispatcher.state().toMap());
+        result.put("dailyDeliveryTarget",ContinuousDeliveryPolicy.status(repository,LocalDate.now(clock.withZone(RoundDispatcher.ZONE)).toString()).toMap());result.put("maxConcurrentPlatforms",3);result.put("model",modelPool==null?Map.of():modelPool.status());result.put("schedule",dispatcher==null?Map.of():dispatcher.state().toMap());
         result.put("platforms",workers.values().stream().filter(w->Platforms.available(w.id)).map(PlatformWorker::status).toList());return result;
     }
     public synchronized void enableSchedule(boolean value){requireWindow();dispatcher.setEnabled(value);}
     public synchronized void start(String id,String source){requireWindow();if(!Platforms.available(id))throw new IllegalStateException("该平台已按用户要求停止接入");if(worker(id).protectedAccount())throw new IllegalStateException("生产账号保护，开发版不运行旧版账号");dispatcher.enqueueManual(id,source);dispatcher.tick();}
     public synchronized void pause(String id){JSONObject config=worker(id).config();config.put("holdDate",LocalDate.now(clock.withZone(RoundDispatcher.ZONE)).toString()).put("holdReason","用户手动暂停该平台");repository.document(id,"config",config);dispatcher.pausePlatform(id);}
-    public synchronized void resume(String id){requireWindow();PlatformWorker w=worker(id);if(w.running())throw new IllegalStateException("该平台仍在运行");String day=LocalDate.now(clock.withZone(RoundDispatcher.ZONE)).toString();JSONObject p=w.store.scheduleState().getJSONObject("platforms").getJSONObject(id);if(day.equals(p.optString("quotaDate")))throw new IllegalStateException("当日上限仍有效，不能恢复发送");JSONObject c=w.config();c.remove("holdDate");c.remove("holdReason");repository.document(id,"config",c);w.store.updateSchedule(s->{JSONObject target=s.getJSONObject("platforms").getJSONObject(id);target.remove("holdDate");target.remove("holdReason");});repository.event(id,day,"user_resume","用户恢复该平台；部分发送及当天去重记录未清除");}
+    public synchronized void resume(String id){requireWindow();if(!Platforms.available(id))throw new IllegalStateException("该平台已停用，仅保留历史记录");PlatformWorker w=worker(id);if(w.running())throw new IllegalStateException("该平台仍在运行");String day=LocalDate.now(clock.withZone(RoundDispatcher.ZONE)).toString();JSONObject p=w.store.scheduleState().getJSONObject("platforms").getJSONObject(id);if(day.equals(p.optString("quotaDate")))throw new IllegalStateException("当日上限仍有效，不能恢复发送");JSONObject c=w.config();c.remove("holdDate");c.remove("holdReason");repository.document(id,"config",c);w.store.updateSchedule(s->{JSONObject target=s.getJSONObject("platforms").getJSONObject(id);target.remove("holdDate");target.remove("holdReason");});dispatcher.cancelRecovery(id);repository.event(id,day,"user_resume","用户恢复该平台；部分发送及当天去重记录未清除");}
     public synchronized void pauseAll(){if(dispatcher!=null){dispatcher.setEnabled(false);workers.values().forEach(PlatformWorker::stop);}}
     public Object checkSession(String id){requireWindow();if(!Platforms.available(id))throw new IllegalStateException("该平台已按用户要求停止接入");PlatformWorker w=worker(id);dispatcher.control(id,w::reserveControl);return w.checkReservedSession();}
     public Object browserDisplay(String id,boolean visible){requireWindow();if(!Platforms.available(id))throw new IllegalStateException("该平台已停止接入");PlatformWorker w=worker(id);dispatcher.control(id,w::reserveControl);return w.checkReservedSession(visible);}
     public Object diagnostic(String id,String url){requireWindow();PlatformWorker w=worker(id);dispatcher.control(id,w::reserveControl);return w.reservedDiagnostic(url);}
     public Object verifyReceipt(String id,String job,String url){requireWindow();if(!Set.of("zhilian","job51").contains(id))throw new IllegalArgumentException("该平台未提供站内回执核对");PlatformWorker w=worker(id);dispatcher.control(id,w::reserveControl);return w.verifyReservedReceipt(job,url);}
-    public void continueNative(String id,String job){requireWindow();PlatformWorker w=worker(id);dispatcher.control(id,()->w.continueNative(job));}
+    public void continueNative(String id,String job){requireWindow();if(!Platforms.available(id))throw new IllegalStateException("该平台已停用，仅保留历史记录");PlatformWorker w=worker(id);dispatcher.control(id,()->w.continueNative(job));}
     public JSONObject records(String id,String round) {
         PlatformWorker w=worker(id);String selected=round==null||round.isBlank()?w.store.roundSummary().optString("id"):round;
         JSONObject records=selected.isBlank()?new JSONObject():repository.candidates(id,selected);
@@ -96,7 +97,8 @@ public class ParallelWorkbench {
     public JSONArray rounds(String id){if(id!=null)Platforms.require(id);return repository.rounds(id);}
     public JSONArray events(){return repository.events();}
     public Object checkModel(){requireWindow();if(!modeling)throw new IllegalStateException("当前开发进程未开启模型");var result=modelPool.check(this::windowExpired);
-        if(!((Map<?,?>)result.get("sample")).get("decision").equals("apply")||!((Map<?,?>)result.get("negativeSample")).get("decision").equals("skip"))throw new IllegalStateException("模型已返回，但岗位理解测试未通过");return result;}
+        var positive=(Map<?,?>)result.get("sample");var negative=(Map<?,?>)result.get("negativeSample");
+        if(!positive.get("decision").equals("apply")||!negative.get("decision").equals("skip"))throw new IllegalStateException("岗位理解自检未通过：产品样例="+positive.get("decision")+"（"+positive.get("reason")+"）；法务样例="+negative.get("decision")+"（"+negative.get("reason")+"）");return result;}
     public void reassess(String id,String job){requireWindow();PlatformWorker w=worker(id);dispatcher.control(id,()->{w.store.saveSettings(w.effective());w.runner.reassess(job);});}
     public void deliver(String id,String job,boolean acceptance){requireWindow();if(!Platforms.available(id))throw new IllegalStateException("该平台已按用户要求停止接入");PlatformWorker w=worker(id);dispatcher.control(id,()->{String blocked=w.blocked(LocalDate.now(clock.withZone(RoundDispatcher.ZONE)).toString());if(!blocked.isBlank())throw new IllegalStateException(blocked);w.manualSend(job,acceptance);});}
     public void reconcile(String id,String job,JSONObject request){requireWindow();PlatformWorker w=worker(id);dispatcher.control(id,()->{String outcome=request.getString("outcome");w.store.reconcile(job,outcome,request.getString("note"),request.optBoolean("verified"));if(Set.of("unsent","image_only").contains(outcome))repository.resolveUnsent(id,job);else if(outcome.equals("complete"))repository.resolveConfirmed(id,job);});}

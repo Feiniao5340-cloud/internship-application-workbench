@@ -13,6 +13,7 @@ public class RoundDispatcher {
         void start(JSONObject job);
         void stop();
         JSONObject outcome(JSONObject job);
+        default JSONObject recoverySeed(){return new JSONObject();}
     }
     private final ParallelRepository repository;
     private final Map<String,Worker> workers;
@@ -21,12 +22,12 @@ public class RoundDispatcher {
     public Clock clock=Clock.systemUTC();
     public RoundDispatcher(ParallelRepository repository,Map<String,Worker> workers,java.util.function.Predicate<String> enabled){this.repository=repository;this.workers=workers;this.enabled=enabled;}
     public synchronized JSONObject state() {
-        JSONObject s=new JSONObject().put("enabled",false).put("pending",new JSONArray()).put("active",new JSONObject()).put("completed",new JSONArray()).put("scheduledSlots",new JSONArray()).put("rotation",0).put("day","");
+        JSONObject s=new JSONObject().put("enabled",false).put("pending",new JSONArray()).put("active",new JSONObject()).put("completed",new JSONArray()).put("scheduledSlots",new JSONArray()).put("recoveries",new JSONObject()).put("rotation",0).put("day","").put("nextSources",new JSONObject()).put("sequences",new JSONObject()).put("nextEligibleAt",new JSONObject());
         JSONObject saved=repository.document("_global","dispatch");for(String k:saved.keySet())s.put(k,saved.get(k));return s;
     }
     private void save(JSONObject s){repository.document("_global","dispatch",s);}
     public synchronized void setEnabled(boolean enabled) {
-        JSONObject s=state();s.put("enabled",enabled);if(!enabled){s.put("pending",new JSONArray());for(String p:s.getJSONObject("active").keySet())workers.get(p).stop();}save(s);
+        JSONObject s=state();s.put("enabled",enabled);if(!enabled){s.put("pending",new JSONArray()).put("recoveries",new JSONObject());for(String p:s.getJSONObject("active").keySet())workers.get(p).stop();}save(s);
     }
     public synchronized void enqueueManual(String platform,String source) {
         if(!Set.of("recommend","search").contains(source))throw new IllegalArgumentException("来源无效");
@@ -42,7 +43,7 @@ public class RoundDispatcher {
             for(String p:new ArrayList<>(active.keySet()))if(!workers.get(p).running()) {
                 JSONObject job=active.getJSONObject(p).put("status","interrupted").put("message","开发服务上次异常中断，待核对发送记录");
                 s.getJSONArray("completed").put(job);repository.event(p,job.getString("id"),"round_failed",job.getString("message"));
-                JSONObject config=repository.document(p,"config");config.put("holdDate",day).put("holdReason",job.getString("message"));repository.document(p,"config",config);active.remove(p);
+                JSONObject config=repository.document(p,"config");config.put("holdDate",day).put("holdReason",job.getString("message"));repository.document(p,"config",config);active.remove(p);queueRetry(s,job,day,now);
             }
         }
         for(String p:new ArrayList<>(active.keySet()))if(!workers.get(p).running()) {
@@ -50,17 +51,35 @@ public class RoundDispatcher {
             job.put("finishedAt",clock.instant().toString()).put("outcome",outcome).put("status",outcome.optBoolean("failed")?"failed":"finished");
             s.getJSONArray("completed").put(job);active.remove(p);
             if(outcome.optBoolean("failed"))queueRetry(s,job,day,now);
-            else if(job.optInt("retryAttempt")==1)repository.event(p,job.getString("id"),"retry_succeeded","自动重试一次已完成；平台恢复定时运行");
+            else {
+                if(job.optBoolean("continuous")){s.getJSONObject("nextSources").put(p,job.getString("source").equals("recommend")?"search":"recommend");
+                    if(p.equals("boss")||outcome.optJSONObject("summary")!=null&&outcome.getJSONObject("summary").optBoolean("sourceExhausted"))s.getJSONObject("nextEligibleAt").put(p,clock.instant().plusSeconds(600).toString());}
+                JSONObject recovery=s.getJSONObject("recoveries").optJSONObject(p);
+                s.getJSONObject("recoveries").remove(p);
+                if(job.optInt("retryAttempt")>0){repository.event(p,job.getString("id"),"retry_succeeded","故障重试已完成；平台恢复定时运行");
+                    if(recovery!=null&&recovery.optBoolean("notified"))repository.event(p,job.getString("id"),"retry_recovered","连续故障已恢复，平台继续定时运行");}
+            }
         }
         if(!s.optString("day").equals(day)) {
             JSONArray retained=new JSONArray();
             for(Object item:s.getJSONArray("pending")) {
                 JSONObject job=(JSONObject)item;
-                if(job.optBoolean("manual")&&clock.instant().isBefore(Instant.parse(job.getString("deadline"))))retained.put(job);
+                if(job.optInt("retryAttempt")>0){job.put("deadline",now.withHour(17).withMinute(0).withSecond(0).withNano(0).toInstant().toString());retained.put(job);}
+                else if(job.optBoolean("manual")&&clock.instant().isBefore(Instant.parse(job.getString("deadline"))))retained.put(job);
             }
-            s.put("day",day).put("pending",retained).put("scheduledSlots",new JSONArray()).put("completed",new JSONArray());
+            s.put("day",day).put("pending",retained).put("scheduledSlots",new JSONArray()).put("completed",new JSONArray()).put("nextSources",new JSONObject()).put("sequences",new JSONObject()).put("nextEligibleAt",new JSONObject());
         }
-        if(s.optBoolean("enabled")&&now.getHour()>=7&&now.getHour()<17) {
+        boolean continuous=ContinuousDeliveryPolicy.active(day);
+        boolean targetExceeded=ContinuousDeliveryPolicy.exceeded(repository,day);
+        if(s.optBoolean("enabled")&&now.getHour()>=7&&now.getHour()<17&&!targetExceeded) {
+            repairOrphanRecoveries(s,day,now);
+            for(String platform:workers.keySet())if(enabled.test(platform)&&!active.has(platform)&&!workers.get(platform).running()
+                    &&!s.getJSONObject("recoveries").has(platform)&&!workers.get(platform).blocked(day).isBlank()&&!protectedPause(workers.get(platform).blocked(day))) {
+                JSONObject seed=workers.get(platform).recoverySeed();seed.put("id",now.toLocalDateTime()+"|"+platform+"|recovery").put("platform",platform)
+                    .put("source",seed.optString("source",now.getMinute()<30?"recommend":"search"));queueRetry(s,seed,day,now);
+            }
+            if(continuous) enqueueContinuous(s,day,now);
+            else {
             ZonedDateTime slot=now.withMinute(now.getMinute()<30?0:30).withSecond(0).withNano(0);
             String source=slot.getMinute()==0?"recommend":"search";
             List<String> order=new ArrayList<>(Platforms.IDS);Collections.rotate(order,-s.optInt("rotation"));boolean added=false;
@@ -68,20 +87,26 @@ public class RoundDispatcher {
             for(String platform:order) {
                 String id=slot.toLocalDateTime()+"|"+platform;
                 if(!known.contains(id)&&enabled.test(platform)) {
-                    s.getJSONArray("scheduledSlots").put(id);s.getJSONArray("pending").put(new JSONObject().put("id",id).put("platform",platform).put("source",source).put("triggeredAt",slot.toInstant().toString()).put("deadline",slot.plusMinutes(30).toInstant().toString()));added=true;
+                    s.getJSONArray("scheduledSlots").put(id);if(s.getJSONObject("recoveries").has(platform))continue;s.getJSONArray("pending").put(new JSONObject().put("id",id).put("platform",platform).put("source",source).put("triggeredAt",slot.toInstant().toString()).put("deadline",slot.plusMinutes(30).toInstant().toString()));added=true;
                 }
             }
             if(added)s.put("rotation",(s.optInt("rotation")+1)%Platforms.IDS.size());
+            }
         }
         JSONArray pending=s.getJSONArray("pending");
         for(int i=0;i<pending.length();) {
+            if(targetExceeded)break; // Observe confirmed totals only; no shared send reservations.
             JSONObject job=pending.getJSONObject(i);String platform=job.getString("platform"),blocked=workers.get(platform).blocked(day);
             if(!job.optBoolean("manual")&&!enabled.test(platform)) {
                 job.put("status","skipped").put("message","该平台设置已停用，不再启动排队轮次").put("finishedAt",clock.instant().toString());
-                s.getJSONArray("completed").put(job);pending.remove(i);continue;
+                s.getJSONArray("completed").put(job);s.getJSONObject("recoveries").remove(platform);pending.remove(i);continue;
             }
+            if(job.optInt("retryAttempt")>0&&protectedPause(blocked)){s.getJSONObject("recoveries").remove(platform);pending.remove(i);continue;}
+            if(job.optInt("retryAttempt")==0&&s.getJSONObject("recoveries").has(platform)){pending.remove(i);continue;}
+            if(job.optInt("retryAttempt")>0&&(now.getHour()<7||now.getHour()>=17||clock.instant().isBefore(Instant.parse(job.getString("notBefore"))))){i++;continue;}
             boolean expired=!clock.instant().isBefore(Instant.parse(job.getString("deadline")))||(!job.optBoolean("manual")&&now.getHour()>=17);
-            if(expired||!blocked.isBlank()&&job.optInt("retryAttempt")!=1) {
+            if(expired&&job.optInt("retryAttempt")>0){job.put("deadline",now.withHour(17).withMinute(0).withSecond(0).withNano(0).toInstant().toString());expired=false;}
+            if(expired||!blocked.isBlank()&&job.optInt("retryAttempt")==0) {
                 job.put("status",expired?"expired":"skipped").put("message",expired?"时段已过，未补跑":blocked).put("finishedAt",clock.instant().toString());s.getJSONArray("completed").put(job);pending.remove(i);
                 if(expired&&(job.optBoolean("manual")||now.getHour()<17))repository.event(platform,job.getString("id"),"round_expired","排队时段已过，未运行；请检查平台耗时与并发容量");
                 continue;
@@ -90,7 +115,7 @@ public class RoundDispatcher {
             if(occupied>=3||active.has(platform)||workers.get(platform).running()){i++;continue;}
             if(!job.optBoolean("manual")&&!s.optBoolean("enabled")){i++;continue;}
             Instant start=clock.instant(),slotDeadline=Instant.parse(job.getString("deadline"));
-            Instant sliceDeadline=start.plusSeconds(14*60);
+            Instant sliceDeadline=start.plusSeconds(30*60);
             if(sliceDeadline.isAfter(slotDeadline))sliceDeadline=slotDeadline;
             pending.remove(i);job.put("startedAt",start.toString()).put("slotDeadline",slotDeadline.toString()).put("deadline",sliceDeadline.toString());active.put(platform,job);
             // Persist ownership before a worker can make any external side effect.
@@ -101,27 +126,93 @@ public class RoundDispatcher {
         }
         save(s);
     }
+    private void enqueueContinuous(JSONObject s,String day,ZonedDateTime now) {
+        JSONObject active=s.getJSONObject("active"),recoveries=s.getJSONObject("recoveries");
+        for(String platform:workers.keySet()) {
+            String eligible=s.getJSONObject("nextEligibleAt").optString(platform);if(!eligible.isBlank()&&clock.instant().isBefore(Instant.parse(eligible)))continue;
+            if(!enabled.test(platform)||active.has(platform)||workers.get(platform).running()||recoveries.has(platform)||!workers.get(platform).blocked(day).isBlank())continue;
+            boolean queued=false;for(Object item:s.getJSONArray("pending"))if(((JSONObject)item).getString("platform").equals(platform)){queued=true;break;}
+            if(queued)continue;
+            int sequence=s.getJSONObject("sequences").optInt(platform)+1;s.getJSONObject("sequences").put(platform,sequence);
+            String source=s.getJSONObject("nextSources").optString(platform,"recommend");
+            s.getJSONArray("pending").put(new JSONObject().put("id",day+"|"+platform+"|continuous-"+sequence)
+                    .put("platform",platform).put("source",source).put("continuous",true).put("triggeredAt",clock.instant().toString())
+                    .put("deadline",now.withHour(17).withMinute(0).withSecond(0).withNano(0).toInstant().toString()));
+        }
+    }
+    static boolean protectedPause(String reason) {
+        return reason.contains("用户手动暂停")||reason.contains("暂停请求")||reason.contains("人工处理")
+                ||reason.contains("访问受限")||reason.contains("操作频繁")||reason.contains("账号异常")||reason.contains("安全验证")
+                ||reason.contains("今日已达到上限")||reason.contains("今日上限")||reason.contains("今天已停止投递");
+    }
+    /** A recovery marker is not a task: it must have a running or queued owner. */
+    private void repairOrphanRecoveries(JSONObject s,String day,ZonedDateTime now) {
+        JSONObject recoveries=s.getJSONObject("recoveries"),active=s.getJSONObject("active");
+        for(String platform:new ArrayList<>(recoveries.keySet())) {
+            if(active.has(platform)||workers.get(platform).running())continue;
+            boolean queued=false;for(Object value:s.getJSONArray("pending")){JSONObject job=(JSONObject)value;if(platform.equals(job.optString("platform"))&&job.optInt("retryAttempt")>0){queued=true;break;}}
+            if(queued)continue;
+            JSONObject recovery=recoveries.getJSONObject(platform);String reason=workers.get(platform).blocked(day);
+            if(!enabled.test(platform)||protectedPause(reason)||reason.isBlank()) {
+                recoveries.remove(platform);
+                if(enabled.test(platform)&&reason.isBlank()) {
+                    String slot=now.withMinute(now.getMinute()<30?0:30).withSecond(0).withNano(0).toLocalDateTime()+"|"+platform;
+                    boolean completed=false;for(Object value:s.getJSONArray("completed"))if(slot.equals(((JSONObject)value).optString("id")))completed=true;
+                    for(Object value:s.getJSONArray("pending"))if(slot.equals(((JSONObject)value).optString("id")))completed=true;
+                    if(!completed){JSONArray slots=s.getJSONArray("scheduledSlots");for(int i=slots.length()-1;i>=0;i--)if(slot.equals(slots.getString(i)))slots.remove(i);}
+                }
+            } else {
+                JSONObject seed=workers.get(platform).recoverySeed();int attempt=recovery.optInt("failedRetries")+1;
+                String root=recovery.getString("root");Instant due;
+                try{due=Instant.parse(recovery.getString("nextAt"));}catch(RuntimeException e){due=clock.instant();}
+                if(due.isBefore(clock.instant()))due=clock.instant();
+                if(due.atZone(ZONE).getHour()>=17||due.atZone(ZONE).getHour()<7)due=clock.instant();
+                JSONObject retry=new JSONObject().put("id",root+"|retry-"+attempt).put("retryOf",root).put("retryAttempt",attempt)
+                        .put("platform",platform).put("source",seed.optString("source","search")).put("triggeredAt",clock.instant().toString())
+                        .put("notBefore",due.toString()).put("deadline",now.withHour(17).withMinute(0).withSecond(0).withNano(0).toInstant().toString());
+                JSONObject summary=seed.optJSONObject("outcome")==null?null:seed.getJSONObject("outcome").optJSONObject("summary");
+                if(summary!=null&&!summary.optString("id").isBlank())retry.put("retryRoundId",summary.getString("id")).put("retryRoundIds",new JSONArray().put(summary.getString("id")));
+                if(ContinuousDeliveryPolicy.active(day))retry.put("continuous",true);s.getJSONArray("pending").put(retry);
+            }
+            repository.event(platform,recovery.optString("root",day),"recovery_state_repaired","已修复恢复标记与实际队列不一致；人工暂停、平台上限及未知发送锁保持有效");
+        }
+    }
     private void queueRetry(JSONObject s,JSONObject failed,String day,ZonedDateTime now) {
         String platform=failed.getString("platform"),reason=workers.get(platform).blocked(day);
-        if(failed.optInt("retryAttempt")>0){repository.event(platform,failed.getString("id"),"retry_failed","自动重试一次仍失败；该平台已暂停："+failed.optString("message",failed.optJSONObject("outcome")==null?reason:failed.getJSONObject("outcome").optString("message")));return;}
-        if(!s.optBoolean("enabled")||!enabled.test(platform)||now.getHour()<7||now.getHour()>=17||reason.contains("上限")||reason.contains("用户手动暂停")||reason.contains("暂停请求"))return;
-        Instant until=Instant.parse(failed.optString("slotDeadline",failed.getString("deadline")));
-        if(!clock.instant().isBefore(until))return;
-        String id=failed.getString("id")+"|retry-1";
-        JSONObject retry=new JSONObject().put("id",id).put("retryOf",failed.getString("id")).put("retryAttempt",1).put("platform",platform).put("source",failed.getString("source")).put("triggeredAt",clock.instant().toString()).put("deadline",until.toString());
-        if(failed.optJSONObject("outcome")!=null&&failed.getJSONObject("outcome").optJSONObject("summary")!=null)retry.put("retryRoundId",failed.getJSONObject("outcome").getJSONObject("summary").optString("id"));
-        s.getJSONArray("pending").put(retry);
-        // Persist the single retry before notification or any new browser action.
-        save(s);repository.event(platform,id,"retry_started","本轮异常，已安排自动重试一次；未确认的发送只核对回执，不重复发送。原因："+reason);
+        if(!s.optBoolean("enabled")||!enabled.test(platform)||protectedPause(reason))return;
+        JSONObject recoveries=s.getJSONObject("recoveries"),recovery=recoveries.optJSONObject(platform);
+        if(recovery==null){recovery=new JSONObject().put("root",failed.optString("retryOf",failed.getString("id"))).put("notified",false);recoveries.put(platform,recovery);}
+        int attempt=failed.optInt("retryAttempt");boolean notify=attempt>=5&&!recovery.optBoolean("notified");
+        if(attempt>0){repository.event(platform,failed.getString("id"),"retry_failed","第"+attempt+"次重试失败；10分钟后继续尝试："+reason);
+            if(notify)recovery.put("notified",true);}
+        JSONArray rounds=new JSONArray(failed.optJSONArray("retryRoundIds")==null?"[]":failed.getJSONArray("retryRoundIds").toString());
+        JSONObject summary=failed.optJSONObject("outcome")==null?null:failed.getJSONObject("outcome").optJSONObject("summary");
+        if(summary!=null&&!summary.optString("id").isBlank()&&!rounds.toList().contains(summary.getString("id")))rounds.put(summary.getString("id"));
+        String root=recovery.getString("root"),id=root+"|retry-"+(attempt+1);
+        Instant due=clock.instant().plusSeconds(600);
+        if(due.atZone(ZONE).getHour()>=17)due=now.toLocalDate().plusDays(1).atTime(7,0).atZone(ZONE).toInstant();
+        if(due.atZone(ZONE).getHour()<7)due=due.atZone(ZONE).toLocalDate().atTime(7,0).atZone(ZONE).toInstant();
+        JSONObject retry=new JSONObject().put("id",id).put("retryOf",root).put("retryAttempt",attempt+1).put("platform",platform)
+                .put("source",failed.getString("source")).put("triggeredAt",clock.instant().toString()).put("notBefore",due.toString())
+                .put("deadline",due.atZone(ZONE).toLocalDate().atTime(17,0).atZone(ZONE).toInstant().toString()).put("retryRoundIds",rounds);
+        if(!rounds.isEmpty())retry.put("retryRoundId",rounds.getString(rounds.length()-1));
+        recovery.put("nextAt",due.toString()).put("failedRetries",attempt);
+        if(ContinuousDeliveryPolicy.active(day))retry.put("continuous",true);s.getJSONArray("pending").put(retry);save(s);
+        if(notify)repository.event(platform,failed.getString("id"),"retry_exhausted","连续5次重试仍未恢复；仍将每隔10分钟尝试。原因："+reason);
+        repository.event(platform,id,"retry_started","已安排第"+(attempt+1)+"次重试，10分钟后执行；未确认发送不重复投递");
+    }
+    public synchronized void cancelRecovery(String platform) {
+        JSONObject s=state();s.getJSONObject("recoveries").remove(platform);JSONArray pending=s.getJSONArray("pending");
+        for(int i=pending.length()-1;i>=0;i--)if(pending.getJSONObject(i).getString("platform").equals(platform)&&pending.getJSONObject(i).optInt("retryAttempt")>0)pending.remove(i);save(s);
     }
     public synchronized void pausePlatform(String platform) {
-        workers.get(platform).stop();JSONObject s=state();JSONArray pending=s.getJSONArray("pending");for(int i=pending.length()-1;i>=0;i--)if(pending.getJSONObject(i).getString("platform").equals(platform))pending.remove(i);save(s);
+        workers.get(platform).stop();JSONObject s=state();s.getJSONObject("recoveries").remove(platform);JSONArray pending=s.getJSONArray("pending");for(int i=pending.length()-1;i>=0;i--)if(pending.getJSONObject(i).getString("platform").equals(platform))pending.remove(i);save(s);
     }
     /** Reserve a short control/launch operation under the same capacity lock as scheduled starts. */
     public synchronized void control(String platform,Runnable launch) {
         JSONObject s=state(),active=s.getJSONObject("active");
         if(active.has(platform)||workers.get(platform).running())throw new IllegalStateException("该平台正在运行");
-        for(Object item:s.getJSONArray("pending"))if(((JSONObject)item).getString("platform").equals(platform))throw new IllegalStateException("该平台正在排队，请先暂停排队任务");
+        for(Object item:s.getJSONArray("pending"))if(((JSONObject)item).getString("platform").equals(platform)&&((JSONObject)item).optInt("retryAttempt")==0)throw new IllegalStateException("该平台正在排队，请先暂停排队任务");
         long occupied=workers.entrySet().stream().filter(e->active.has(e.getKey())||e.getValue().running()).count();
         if(occupied>=3)throw new IllegalStateException("已有三个平台运行，请稍后操作");
         launch.run();

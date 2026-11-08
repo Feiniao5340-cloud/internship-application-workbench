@@ -211,7 +211,7 @@ class InternshipFlowTest {
     @Test void monthlyAndUnknownPayCannotApply() {
         assertEquals("skip",InternshipPolicy.evaluate(profile(),job().put("salary","8-12K·13薪"),answer("apply").toString()).getString("decision"));
         assertEquals("skip",InternshipPolicy.evaluate(profile(),job().put("salary","4000元/月"),answer("apply").toString()).getString("decision"));
-        assertEquals("review",InternshipPolicy.evaluate(profile(),job().put("salary","面议"),answer("apply").toString()).getString("decision"));
+        assertEquals("skip",InternshipPolicy.evaluate(profile(),job().put("salary","面议"),answer("apply").toString()).getString("decision"));
     }
     @Test void dailyMinimumCannotBeOverriddenByModel() {
         var c=profile().put("minDailySalary",120);

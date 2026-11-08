@@ -191,7 +191,7 @@ class InternshipBrowserTest {
         assertEquals("screened",store.records().getJSONObject(store.records().keys().next()).getString("status"));
         scanner.scan(c.put("source","recommend"));verify(ai,times(1)).sendRequest(any());
         assertTrue(requested.stream().anyMatch(url->url.contains("query=")));
-        assertTrue(requested.stream().anyMatch(url->url.endsWith("/web/geek/jobs")));
+        assertTrue(requested.stream().anyMatch(url->url.endsWith("/web/geek/jobs?city=100010000")));
         verify(helper,never()).sendImageResume(any(),any());
     }
     @Test @SuppressWarnings("unchecked") void autoDeliveryUsesLiveDetailEntryAndRecordsBothConfirmations() {
@@ -254,7 +254,7 @@ class InternshipBrowserTest {
         org.springframework.test.util.ReflectionTestUtils.setField(nextDayScanner,"modelEnabled",true);
         org.springframework.test.util.ReflectionTestUtils.setField(nextDayScanner,"scheduledAutoReview",scheduled);
         nextDayScanner.scan(new JSONObject(c.toString()).put("source","search").put("keywords",new org.json.JSONArray().put("产品")));
-        verify(ai,times(2)).sendRequest(any());verify(helper,times(2)).sendImageResume(any(),any());
+        verify(ai,times(1)).sendRequest(any());verify(helper,times(2)).sendImageResume(any(),any());
         nextDayScanner.scan(new JSONObject(c.toString()).put("source","recommend"));
         verify(helper,times(2)).sendImageResume(any(),any());
     }
@@ -268,7 +268,7 @@ class InternshipBrowserTest {
                 .put("resumeEvidence",new org.json.JSONArray().put("PRD")).put("unknowns",new org.json.JSONArray())
                 .put("constraintViolations",new org.json.JSONArray()).toString());
         var detailReads=new java.util.ArrayList<String>();StringBuilder html=new StringBuilder("<meta charset='utf-8'>");
-        html.append("<button onclick=\"document.querySelector('#types').hidden=false\">求职类型(1)</button><div id='types' hidden><button onclick=\"document.body.dataset.internship='yes';document.querySelector('#types').hidden=true\">实习</button></div>");
+        html.append("<div class='condition-filter-select' onmouseenter=\"document.querySelector('#types').hidden=false\"><button class='current-select'>求职类型(1)</button><ul id='types' class='filter-select-dropdown' hidden><li onclick=\"document.body.dataset.internship='yes';document.querySelector('.current-select').textContent='实习';document.querySelector('#types').hidden=true\">实习</li></ul></div>");
         for(int i=0;i<20;i++)html.append("<div class='job-card-wrap'><a href='/job_detail/monthly"+i+".html'>数据分析师</a><span class='salary'>\ue034\ue031K</span><p>3-5年</p></div>");
         html.append("<div class='job-card-wrap'><a href='/job_detail/years.html'>数据分析师</a><span class='salary'>240元/天</span><p>3-5年</p></div>");
         for(String id:new String[]{"hidden","valid"})html.append("<div class='job-card-wrap' onclick=\"fetch('/wapi/zpgeek/job/detail.json?id="+id+"');return false\"><a href='/job_detail/"+id+".html'>库存分析实习生</a><span class='salary'>240元/天</span><p>在校/应届</p></div>");

@@ -15,6 +15,9 @@ public class InternshipNativeSites {
     static final String ZHILIAN_CAMPUS_RECOMMEND="https://xiaoyuan.zhaopin.com/recommend?refcode=4032";
     private static class AttentionRequired extends IllegalStateException {AttentionRequired(String reason){super(reason);}}
     private final InternshipStore store;
+    private final Map<Page,String> listingCards=new WeakHashMap<>();
+    private InternshipJobWatchdog jobWatchdog;
+    public void setJobWatchdog(InternshipJobWatchdog guard){jobWatchdog=guard;}
     private final String platform;
     private final Supplier<JSONObject> configuration;
     private String legacyHome(){return platform.equals("job51")?"https://www.51job.com/":Platforms.home(platform);}
@@ -85,6 +88,9 @@ public class InternshipNativeSites {
         }
         p.locator(jdSelectors().replace(';',',')).first().waitFor(new Locator.WaitForOptions().setTimeout(8000));
         String title=first(p,titleSelectors()),company=first(p,companySelectors()),salary=first(p,salarySelectors()),city=first(p,citySelectors()),jd=first(p,jdSelectors());
+        String salaryContext="";
+        for(String selector:salarySelectors().split(";")){Locator el=p.locator(selector).first();if(el.count()>0&&el.isVisible()){String text=el.locator("..").innerText();if(text.length()<300)salaryContext=text;break;}}
+        JSONObject salaryEvidence=InternshipSalaryEvidence.resolve(salary,salaryContext,jd);salary=salaryEvidence.getString("resolved");
         String employmentType="";
         if(platform.equals("zhilian")&&p.locator(".job-banner__name").count()>0){
             title=(String)p.locator(".job-banner__name").first().evaluate("el=>[...el.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.textContent).join('').trim()");
@@ -98,7 +104,7 @@ public class InternshipNativeSites {
         }
         if(title.isBlank()||company.isBlank()||jd.length()<20)throw new IllegalStateException("岗位详情未完整读取，可能需要登录或页面已变化；未投递");
         String experience=switch(platform){case "job51"->first(p,".tHeader .cn .type_3");case "zhilian"->first(p,".summary-planes__info li:nth-child(2)");default->"";};
-        return new JSONObject().put("platform",platform).put("url",canonical).put("navigationUrl",navigationUrl(platform,p.url())).put("title",title).put("company",company).put("salary",salary).put("city",city).put("experience",experience).put("employmentType",employmentType).put("jd",jd).put("deliveryMethod","native-resume");
+        return new JSONObject().put("platform",platform).put("url",canonical).put("navigationUrl",navigationUrl(platform,p.url())).put("title",title).put("company",company).put("salary",salary).put("salaryEvidence",salaryEvidence).put("city",city).put("experience",experience).put("employmentType",employmentType).put("jd",jd).put("deliveryMethod","native-resume");
     }
     public List<String> listingUrls(JSONObject c) {
         if(c.getString("source").equals("recommend"))return List.of(platform.equals("zhilian")?ZHILIAN_CAMPUS_RECOMMEND:legacyHome());
@@ -121,10 +127,10 @@ public class InternshipNativeSites {
         if(!filter.locator(".app-select__slot").innerText().trim().equals("实习"))throw new IllegalStateException("未确认校园推荐已选择实习，未采集");
         p.waitForTimeout(1000);for(int n=0;n<25&&!p.locator(".position-card__tags__item").allTextContents().stream().anyMatch(t->t.trim().equals("实习"));n++)p.waitForTimeout(200);check(p);
     }
-    private Page nextCampusCard(Page p,Set<String> visited,BooleanSupplier stopped,Consumer<String> progress){
+    private Page nextCampusCard(Page p,Set<String> visited,JSONObject settings,BooleanSupplier stopped,Consumer<String> progress){
         for(Locator card:p.locator(".position-card").all()){
             if(stopped.getAsBoolean())return null;if(!card.isVisible())continue;
-            String signature=card.innerText();if(!visited.add(signature))continue;
+            String signature=card.innerText();if(!visited.add(signature)||store.reuseListingCard(signature,settings))continue;
             List<String> tags=card.locator(".position-card__tags__item").allTextContents();if(tags.stream().noneMatch(t->t.trim().equals("实习")))continue;
             String title=card.locator(".position-card__job-name").innerText().trim(),salary=card.locator(".position-card__salary").innerText().trim();
             if(!InternshipPolicy.formalReason(new JSONObject().put("title",title).put("salary",salary).put("experience",String.join("\n",tags)).put("jd","")).isBlank()){store.excludeFormalListing();continue;}
@@ -132,7 +138,7 @@ public class InternshipNativeSites {
             try{
                 opened=p.waitForPopup(new Page.WaitForPopupOptions().setTimeout(8000),()->card.locator(".position-card__job-name").click());
                 for(int n=0;n<30&&!stopped.getAsBoolean()&&canonical(platform,opened.url()).isBlank();n++)p.waitForTimeout(200);
-                if(!canonical(platform,opened.url()).isBlank()&&!stopped.getAsBoolean()){retained=true;return opened;}
+                if(!canonical(platform,opened.url()).isBlank()&&!stopped.getAsBoolean()){listingCards.put(opened,signature);retained=true;return opened;}
                 if(!stopped.getAsBoolean()){check(opened);throw new AttentionRequired("校园岗位详情未到达已核对的岗位页面，请检查登录或跳转入口");}
             }catch(AttentionRequired e){throw e;}
             catch(PlaywrightException e){if(!stopped.getAsBoolean()){store.recordReadFailure(p.url()+"#card-"+InternshipPolicy.hash(signature),"打开校园岗位详情超时，已跳过");progress.accept("智联校园：岗位详情打开异常，继续下一条");}}
@@ -171,10 +177,10 @@ public class InternshipNativeSites {
             finally{if(opened!=null&&!retained)opened.close();}
         }return null;
     }
-    private List<String> nextZhilianCard(Page p,Set<String> visited,BooleanSupplier stopped,Consumer<String> progress){
+    private List<String> nextZhilianCard(Page p,Set<String> visited,JSONObject settings,BooleanSupplier stopped,Consumer<String> progress){
         for(Locator card:p.locator(".job-list-panel > .job-card").all()){
             if(stopped.getAsBoolean())return List.of();if(!card.isVisible())continue;
-            String signature=card.innerText();if(!visited.add(signature))continue;
+            String signature=card.innerText();if(!visited.add(signature)||store.reuseListingCard(signature,settings))continue;
             String title=card.locator(".job-card__title-main").innerText().trim(),salary=card.locator(".job-card__salary").innerText().trim();
             String experience=String.join("\n",card.locator(".job-card__skill-tag").allTextContents());
             if(!InternshipPolicy.formalReason(new JSONObject().put("title",title).put("salary",salary).put("experience",experience).put("jd","")).isBlank()){
@@ -185,7 +191,7 @@ public class InternshipNativeSites {
                 card.locator(".job-card__title-main").click();
                 for(int i=0;i<30&&!stopped.getAsBoolean();i++){
                     check(p);String selected=selectedZhilianUrl(p);
-                    if(!selected.isBlank()&&(active||!selected.equals(before)))return List.of(selected);
+                    if(!selected.isBlank()&&(active||!selected.equals(before))){store.rememberListingCard(signature,InternshipPolicy.hash(canonical(platform,selected)));return List.of(selected);}
                     p.waitForTimeout(200);
                 }
             }catch(AttentionRequired e){throw e;}catch(PlaywrightException ignored){if(stopped.getAsBoolean())return List.of();}
@@ -197,9 +203,9 @@ public class InternshipNativeSites {
         else p.evaluate("window.scrollBy(0,800)");
     }
     public void collect(JSONObject c,Page list,BooleanSupplier stopped,Consumer<JSONObject> accept,Consumer<String> progress) {
-        Set<String> seen=new HashSet<>(),visitedCards=new HashSet<>();int count=0,failed=0;boolean sawListing=false;String lastFailure="";
-        for(String url:listingUrls(c))for(int refresh=0;refresh<c.getInt("refreshRounds")&&!stopped.getAsBoolean();refresh++) {
-            if(count>=c.getInt("maxScan"))return;list.navigate(url);check(list);
+        Set<String> seen=InternshipRunner.resumedUrls(c),visitedCards=new HashSet<>();int count=0,failed=0;boolean sawListing=false;String lastFailure="";
+        for(String url:listingUrls(c)) {
+            if(stopped.getAsBoolean()||count>=c.getInt("maxScan"))return;if(jobWatchdog!=null)jobWatchdog.begin(url);list.navigate(url);check(list);
             boolean campus=platform.equals("zhilian")&&URI.create(list.url()).getHost().equals("xiaoyuan.zhaopin.com");
             boolean job51Search=platform.equals("job51")&&c.getString("source").equals("search");
             if(job51Search)for(int w=0;w<30&&list.locator(".joblist .joblist-item").count()==0&&!stopped.getAsBoolean();w++)list.waitForTimeout(250);
@@ -209,31 +215,36 @@ public class InternshipNativeSites {
             for(int w=0;w<30&&jobUrls(list).isEmpty()&&(!platform.equals("zhilian")||list.locator(".job-list-panel > .job-card,.position-card").count()==0)&&!stopped.getAsBoolean();w++)list.waitForTimeout(250);
             if(platform.equals("zhilian")&&first(list,".job-list-empty__title").equals("暂无求职意向，添加后推荐专属职位"))throw new AttentionRequired("智联尚未设置站内求职意向，请在智联添加后再运行推荐轮次");
             int stable=0;while(stable<3&&!stopped.getAsBoolean()&&count<c.getInt("maxScan")) {
+                if(jobWatchdog!=null)jobWatchdog.begin(url);
                 boolean found=false;boolean cards=platform.equals("zhilian")&&list.locator(".job-list-panel > .job-card").count()>0;
                 int failuresBefore=store.roundSummary().optInt("readFailed");
-                Page campusDetail=campus?nextCampusCard(list,visitedCards,stopped,progress):job51Search?nextJob51Card(list,visitedCards,stopped,progress):null;
-                List<String> urls=campus||job51Search?(campusDetail==null?List.of():List.of(navigationUrl(platform,campusDetail.url()))):cards?nextZhilianCard(list,visitedCards,stopped,progress):jobUrls(list);if(cards||campus&&list.locator(".position-card").count()>0||job51Search&&list.locator(".joblist .joblist-item").count()>0||!urls.isEmpty())sawListing=true;
-                int cardFailures=store.roundSummary().optInt("readFailed")-failuresBefore;if(cardFailures>0){failed+=cardFailures;lastFailure=store.roundSummary().getJSONObject("lastReadFailure").optString("reason");}
+                Page campusDetail=campus?nextCampusCard(list,visitedCards,c,stopped,progress):job51Search?nextJob51Card(list,visitedCards,stopped,progress):null;
+                List<String> urls=campus||job51Search?(campusDetail==null?List.of():List.of(navigationUrl(platform,campusDetail.url()))):cards?nextZhilianCard(list,visitedCards,c,stopped,progress):jobUrls(list);if(cards||campus&&list.locator(".position-card").count()>0||job51Search&&list.locator(".joblist .joblist-item").count()>0||!urls.isEmpty())sawListing=true;
+                int cardFailures=store.roundSummary().optInt("readFailed")-failuresBefore;if(cardFailures>0){failed+=cardFailures;lastFailure=store.roundSummary().getJSONObject("lastReadFailure").optString("reason");if(jobWatchdog!=null)for(int n=0;n<cardFailures;n++)if(jobWatchdog.abnormal()>=6)throw new InternshipJobWatchdog.DiagnosisRequired();}
                 for(String detailUrl:urls) {
                     if(stopped.getAsBoolean()||count>=c.getInt("maxScan")){if(campusDetail!=null)campusDetail.close();return;}
                     if(!seen.add(canonical(platform,detailUrl))||store.blocksRetry(store.get(InternshipPolicy.hash(canonical(platform,detailUrl))))){if(campusDetail!=null)campusDetail.close();continue;}found=true;
+                    if(!campus&&!cards&&store.reuseRejected(InternshipPolicy.hash(canonical(platform,detailUrl)),c,new JSONObject())){if(campusDetail!=null)campusDetail.close();continue;}
+                    if(jobWatchdog!=null)jobWatchdog.begin(detailUrl);
                     Page detail=campusDetail==null?BackgroundBrowserPages.create(list.context()):campusDetail;detail.setDefaultTimeout(8000);detail.setDefaultNavigationTimeout(25000);
                     JSONObject job;boolean needsAttention=false;
-                    try {if(campusDetail==null)detail.navigate(detailUrl);job=readJob(detail,detailUrl);}
+                    try {if(campusDetail==null)detail.navigate(detailUrl);job=readJob(detail,detailUrl);String card=listingCards.remove(detail);if(card!=null)store.rememberListingCard(card,InternshipPolicy.hash(canonical(platform,detailUrl)));}
                     catch(AttentionRequired e){needsAttention=true;store.recordReadFailure(detailUrl,e.getMessage());throw e;}
                     catch(PlaywrightException|IllegalStateException e){
+                        if(jobWatchdog!=null&&jobWatchdog.expired())throw e;
                         if(stopped.getAsBoolean())return;
                         lastFailure=e instanceof PlaywrightException?"岗位页面加载或必要字段读取超时":e.getMessage();
-                        store.recordReadFailure(detailUrl,lastFailure);failed++;progress.accept(Platforms.label(platform)+"：跳过未能完整读取的岗位，继续读取后续候选");continue;
-                    }finally{if(!needsAttention)detail.close();}
+                        store.recordReadFailure(detailUrl,lastFailure);failed++;if(jobWatchdog!=null&&jobWatchdog.abnormal()>=6)throw new InternshipJobWatchdog.DiagnosisRequired();progress.accept(Platforms.label(platform)+"：跳过未能完整读取的岗位，继续读取后续候选");continue;
+                    }finally{if(!needsAttention&&(jobWatchdog==null||!jobWatchdog.expired()))detail.close();}
                     if(!InternshipPolicy.formalReason(job).isBlank()){accept.accept(job);continue;}
-                    progress.accept(Platforms.label(platform)+"：读取并评分第 "+(++count)+" 个候选 · "+job.optString("title"));accept.accept(job);
+                    progress.accept(Platforms.label(platform)+"：读取并判断第 "+(++count)+" 个候选 · "+job.optString("title"));accept.accept(job);
                     if(count>=c.getInt("maxScan")||stopped.getAsBoolean())return;
                     for(int w=0;w<c.getInt("intervalSeconds")*5&&!stopped.getAsBoolean();w++)list.waitForTimeout(200);
                 }
                 stable=found?0:stable+1;scrollListing(list);list.waitForTimeout(500);check(list);
             }
         }
+        if(!stopped.getAsBoolean()&&count<c.getInt("maxScan"))store.listingExhausted();
         if(!sawListing&&!stopped.getAsBoolean())throw new IllegalStateException((c.getString("source").equals("search")?"关键词搜索":"首页推荐")+"页面没有读取到真实岗位列表，请检查登录或页面入口");
         if(count==0&&failed>0&&!stopped.getAsBoolean())throw new IllegalStateException("本轮有 "+failed+" 条详情未能完整读取，未获得完整实习候选；最后原因："+lastFailure);
     }
@@ -247,6 +258,15 @@ public class InternshipNativeSites {
             if(primary.size()==1)return primary;
         }
         return p.locator("button,a,[role=button],.position-deliver,.apply-button,.apply-btn-new,.job-banner__deliver__btn").filter(new Locator.FilterOptions().setHasText(java.util.regex.Pattern.compile("^("+labels+")$"))).all().stream().filter(Locator::isVisible).toList();
+    }
+    static boolean activeSubmissionControl(Locator l) {
+        if(!l.isVisible()||!l.isEnabled()||"true".equals(l.getAttribute("aria-disabled")))return false;
+        String cls=l.getAttribute("class");if(cls!=null&&cls.matches("(?i).*(disabled|disable-btn|btn-disable).*"))return false;
+        return (Boolean)l.evaluate("e=>e.matches('button,a,[role=button]')||!!e.onclick||getComputedStyle(e).cursor==='pointer'");
+    }
+    static long successNotices(Page p) {
+        return p.locator(".el-message--success,.delivery-success,.apply-success,.successContent").all().stream()
+                .filter(Locator::isVisible).map(Locator::innerText).filter(t->t.trim().matches("(?s).*(?:投递成功|申请成功|简历发送成功).*" )&&!t.matches("(?s).*(?:未|不|失败).*成功.*")).count();
     }
     boolean completed(Page p) {
         String receipt=first(p,".deliver-dialog;.successContent;.apply-success;.delivery-success;.a-job-apply-workflow;.el-message--success");
@@ -296,6 +316,14 @@ public class InternshipNativeSites {
         return p.locator(".im-message--custom .im-message__bubble--me").all().stream().filter(Locator::isVisible)
                 .map(Locator::innerText).anyMatch(t->t.trim().matches("(?is).+\\.(pdf|docx?)")&&!t.matches("(?s).*(发送中|上传中|失败).*"));
     }
+    private long attachmentReceiptCount(Page p) {
+        return p.locator(".im-message--custom .im-message__bubble--me").all().stream().filter(Locator::isVisible)
+                .map(Locator::innerText).filter(t->t.trim().matches("(?is).+\\.(pdf|docx?)")&&!t.matches("(?s).*(发送中|上传中|失败).*" )).count();
+    }
+    private boolean currentAttemptChatReceipt(Page p,JSONObject entry) {
+        return chatReceipt(p,entry.getJSONObject("job"))&&(!entry.optBoolean("requireFreshNativeReceipt")
+                ||entry.has("nativeReceiptBaseline")&&attachmentReceiptCount(p)>entry.getInt("nativeReceiptBaseline"));
+    }
     boolean selectReceiptConversation(Page p,JSONObject job) {
         if(!platform.equals("zhilian")||!zhilianChatUrl(p.url()))return false;
         if(chatIdentity(p,job))return true;
@@ -309,6 +337,7 @@ public class InternshipNativeSites {
         matches.getFirst().click();return true;
     }
     private void confirmNative(String id,JSONObject entry,String source,boolean automatic) {
+        if(automatic)entry.remove("alreadySubmittedOnPlatform");
         entry.put("status","complete").put("nativeResumeConfirmed",true).put("nativeReceiptSource",source);entry.remove("lastDeliveryIssue");store.save(id,entry);
         JSONObject proof=new JSONObject().put("liveSubmissionVerified",automatic).put("recordId",id).put("at",Instant.now().toString()).put("source",source).put("automationVerified",automatic);
         store.updateSchedule(s->{JSONObject previous=s.optJSONObject("nativeAcceptance");if(automatic||previous==null||previous.optString("recordId").equals(id))s.put("nativeAcceptance",proof);});
@@ -319,7 +348,7 @@ public class InternshipNativeSites {
             try{receipt.navigate(navigationUrl(platform,url));
                 for(int n=0;n<32&&!completed(receipt);n++)receipt.waitForTimeout(250);check(receipt);
                 if(!loggedIn(receipt)||!same(entry.getJSONObject("job"),readJob(receipt,url)))throw new IllegalStateException("同岗位登录身份或已投递回执未确认，继续锁定");
-                if(!completed(receipt))return verifyExistingReceipt(id,entry,p,"https://i.zhaopin.com/im");
+                if(!completed(receipt)||entry.optBoolean("requireFreshNativeReceipt"))return verifyExistingReceipt(id,entry,p,"https://i.zhaopin.com/im");
                 confirmNative(id,entry,"zhilian-persisted-job-receipt",false);return Map.of("confirmed",true,"nativeResumeConfirmed",true,"automationVerified",false,"newSubmission",false);
             }finally{receipt.close();}
         }
@@ -331,8 +360,8 @@ public class InternshipNativeSites {
         }
         if(!platform.equals("zhilian")||!Set.of("native_attempted","complete").contains(entry.optString("status"))||!zhilianChatUrl(url))throw new IllegalStateException("仅核对智联已尝试投递的站内会话，不重新投递");
         Page receipt=BackgroundBrowserPages.create(p.context());
-        try{receipt.navigate(url);boolean selected=false;for(int n=0;n<32&&!chatReceipt(receipt,entry.getJSONObject("job"));n++){if(!selected)selected=selectReceiptConversation(receipt,entry.getJSONObject("job"));receipt.waitForTimeout(250);}check(receipt);
-            if(!chatReceipt(receipt,entry.getJSONObject("job"))){
+        try{receipt.navigate(url);boolean selected=false;for(int n=0;n<32&&!currentAttemptChatReceipt(receipt,entry);n++){if(!selected)selected=selectReceiptConversation(receipt,entry.getJSONObject("job"));receipt.waitForTimeout(250);}check(receipt);
+            if(!currentAttemptChatReceipt(receipt,entry)){
                 entry.put("nativeReceiptCheck",new JSONObject().put("url",receipt.url()).put("identity",chatIdentity(receipt,entry.getJSONObject("job")))
                     .put("title",first(receipt,".im-chat-header__job-title")).put("company",first(receipt,".im-chat-header__meta-text")).put("salary",first(receipt,".im-chat-header__salary"))
                     .put("active",receipt.locator(".im-session-item.is-active").allTextContents()).put("bubbles",receipt.locator(".im-message--custom .im-message__bubble--me").allTextContents()));store.save(id,entry);
@@ -347,8 +376,14 @@ public class InternshipNativeSites {
         String navigation=navigationUrl(platform,entry.getJSONObject("job").optString("navigationUrl",url));if(!canonical(platform,navigation).equals(url))throw new IllegalArgumentException("岗位跳转网址与已审核岗位不一致");
         p.navigate(navigation);check(p);for(int n=0;n<20&&!loggedIn(p)&&!stopped.getAsBoolean();n++)p.waitForTimeout(200);check(p);if(!loggedIn(p))throw new IllegalStateException("未核对到登录身份，未提交简历");
         if(!same(entry.getJSONObject("job"),readJob(p,url)))throw new IllegalStateException("岗位信息发生变化，请重新判断，未提交");
-        if(completed(p)){entry.put("status","complete").put("nativeResumeConfirmed",true).put("alreadySubmittedOnPlatform",true);store.save(id,entry);return false;}
-        List<Locator> buttons=applyButtons(p);if(buttons.size()!=1)throw new IllegalStateException("当前岗位投递入口不唯一或需要外部网申，未提交");
+        List<Locator> buttons=applyButtons(p).stream().filter(InternshipNativeSites::activeSubmissionControl).toList();
+        if(platform.equals("zhilian")&&buttons.isEmpty()) {
+            buttons=p.locator("button,.job-banner__deliver__btn").all().stream().filter(InternshipNativeSites::activeSubmissionControl).filter(l->l.innerText().trim().matches("继续沟通|已投递|已申请")).toList();
+            if(buttons.size()==1)entry.put("requireFreshNativeReceipt",true).put("nativeConversationOpened",true);
+        }
+        if(platform.equals("zhilian")&&store.completedBeforeToday(entry))entry.put("requireFreshNativeReceipt",true);
+        if(completed(p)&&buttons.isEmpty()){entry.put("status","complete").put("nativeResumeConfirmed",true).put("alreadySubmittedOnPlatform",true);store.save(id,entry);return false;}
+        if(buttons.size()!=1)throw new IllegalStateException("当前岗位没有唯一可用的投递或继续沟通按钮，未提交");
         if(stopped.getAsBoolean())return false;entry.put("status","native_attempted");store.save(id,entry);Set<Page> before=new HashSet<>(p.context().pages());buttons.getFirst().click();
         return awaitNativeReceipt(id,entry,p,before,stopped,true);
     }
@@ -377,7 +412,12 @@ public class InternshipNativeSites {
                 if(!receipt.isEmpty()){entry.put("nativeReceiptEvidence",new JSONObject(receipt));confirmNative(id,entry,"job51-application-history",true);return true;}
                 throw new IllegalStateException("已进入申请结果页，但未核对到当日申请记录；未重新投递");
             }
-            if(zhilianChatUrl(p.url())?chatReceipt(p,entry.getJSONObject("job")):completed(p)){confirmNative(id,entry,zhilianChatUrl(p.url())?"zhilian-chat-attachment":"native-success-receipt",initialSubmission||entry.optBoolean("nativeResumeActionStarted")||entry.optBoolean("nativeDialogSubmitted"));return true;}
+            boolean freshRequired=entry.optBoolean("requireFreshNativeReceipt")&&zhilianChatUrl(p.url());
+            if(freshRequired&&chatIdentity(p,entry.getJSONObject("job"))&&!entry.has("nativeReceiptBaseline")) {
+                entry.put("nativeReceiptBaseline",attachmentReceiptCount(p));store.save(id,entry);
+            }
+            boolean freshReceipt=!entry.optBoolean("requireFreshNativeReceipt")||freshRequired&&entry.has("nativeReceiptBaseline")&&attachmentReceiptCount(p)>entry.getInt("nativeReceiptBaseline");
+            if((zhilianChatUrl(p.url())?chatReceipt(p,entry.getJSONObject("job")):completed(p))&&freshReceipt){confirmNative(id,entry,zhilianChatUrl(p.url())?"zhilian-chat-attachment":"native-success-receipt",initialSubmission||entry.optBoolean("nativeResumeActionStarted")||entry.optBoolean("nativeDialogSubmitted"));return true;}
             if(platform.equals("zhilian")&&p==original&&!zhilianChatUrl(p.url())&&!entry.optBoolean("nativeConversationOpened")&&canonical(platform,p.url()).equals(canonical(platform,entry.getJSONObject("job").optString("url")))) {
                 var continued=p.locator("button").all().stream().filter(l->l.isVisible()&&l.innerText().trim().equals("继续沟通")).toList();
                 if(continued.size()==1){if(stopped.getAsBoolean())return false;entry.put("nativeConversationOpened",true);store.save(id,entry);continued.getFirst().click();}
@@ -411,16 +451,25 @@ public class InternshipNativeSites {
         result.put("listControls",p.locator("[class*=job-list],[class*=job-card],[class*=joblist],[class*=city],[class*=City]").evaluateAll("els=>els.filter(e=>e.getClientRects().length).slice(0,65).map(e=>({tag:e.tagName,cls:e.className,text:e.innerText?.slice(0,400),attributes:[...e.attributes].filter(a=>/^(href|data-|role)/.test(a.name)).map(a=>({name:a.name,value:a.value})),children:[...e.children].slice(0,8).map(n=>({tag:n.tagName,cls:n.className}))}))"));return result;
     }
     public Object inspectDetail(Page list,String url) {
+        boolean bossListing=platform.equals("boss")&&(url.equals("https://www.zhipin.com/web/geek/jobs")||url.equals("https://www.zhipin.com/web/geek/jobs?city=100010000"));
         boolean campusListing=platform.equals("zhilian")&&(url.equals("https://xiaoyuan.zhaopin.com/recommend?refcode=4032")||url.equals("https://xiaoyuan.zhaopin.com/recommend"));
         boolean resumeCenter=platform.equals("job51")&&url.equals("https://www.51job.com/resume/center");
         boolean job51History=platform.equals("job51")&&url.equals("https://i.51job.com/userset/my_apply.php");
         boolean job51Receipt=platform.equals("job51")&&url.matches("https://jobs\\.51job\\.com/applysuccess\\.php\\?jobid=\\d+");
         boolean nativeChat=platform.equals("zhilian")&&zhilianChatUrl(url);
-        String target=campusListing||resumeCenter||nativeChat||job51Receipt||job51History?url:navigationUrl(platform,url);if(target.isBlank())throw new IllegalArgumentException("只允许读取当前平台的真实岗位链接或已核对的推荐、简历、会话、回执、申请记录入口");
+        String target=bossListing||campusListing||resumeCenter||nativeChat||job51Receipt||job51History?url:navigationUrl(platform,url);if(target.isBlank())throw new IllegalArgumentException("只允许读取当前平台的真实岗位链接或已核对的推荐、简历、会话、回执、申请记录入口");
         Page detail=BackgroundBrowserPages.create(list.context());detail.setDefaultTimeout(8000);detail.setDefaultNavigationTimeout(25000);boolean needsAttention=false;
         try {
             detail.navigate(target);if(URI.create(target).getHost().equals("xiaoyuan.zhaopin.com"))for(int n=0;n<50&&first(detail,"body").length()<50;n++)detail.waitForTimeout(200);
             Map<String,Object> result=new LinkedHashMap<>(diagnostic(detail));
+            if(bossListing){detail.locator(".job-card-wrap,.job-card-wrapper").first().waitFor();boolean selected=InternshipRunner.internshipFilter(detail);result=new LinkedHashMap<>(diagnostic(detail));result.put("internshipFilterConfirmed",selected);
+                if(!selected){
+                    var fields=detail.locator(".condition-filter-select").all().stream().filter(Locator::isVisible).filter(e->e.locator(".current-select").count()>0&&e.locator(".current-select").first().innerText().contains("求职类型")).toList();
+                    if(fields.size()==1){fields.getFirst().hover();detail.waitForTimeout(500);result.put("jobTypeMenu",fields.getFirst().evaluate("e=>({html:e.outerHTML.slice(0,16000),text:e.textContent})"));}
+                }
+                result.put("bossCardCount",detail.locator(".job-card-wrap,.job-card-wrapper").count());
+                result.put("bossCardExamples",detail.locator(".job-card-wrap,.job-card-wrapper").evaluateAll("els=>els.slice(0,10).map(e=>({text:e.innerText.slice(0,500),href:e.querySelector('a[href*=job_detail]')?.getAttribute('href')}))"));
+                result.put("recommendationFilters",detail.locator("[class*=filter],[class*=condition],[class*=expect],[class*=intent]").evaluateAll("els=>els.filter(e=>e.getClientRects().length).slice(0,80).map(e=>({tag:e.tagName,cls:e.className,text:e.innerText?.slice(0,400),children:[...e.children].slice(0,10).map(n=>({tag:n.tagName,cls:n.className,text:n.innerText?.slice(0,80)}))}))"));return result;}
             if(job51History){detail.waitForTimeout(2500);check(detail);result=new LinkedHashMap<>(diagnostic(detail));result.put("applicationRows",detail.locator("tr,[class*=apply],[class*=delivery],[class*=history]").evaluateAll("els=>els.filter(e=>e.getClientRects().length).slice(0,45).map(e=>({tag:e.tagName,cls:e.className,text:e.innerText?.slice(0,3000),links:[...e.querySelectorAll('a[href]')].map(a=>({text:a.innerText,href:a.href}))}))"));return result;}
             if(job51Receipt){check(detail);result.put("receiptNodes",detail.locator("div,p,span,h1,h2,h3").evaluateAll("els=>els.filter(e=>!e.children.length&&e.getClientRects().length&&/成功|已投递|失败|未完成/.test(e.innerText)).slice(0,20).map(e=>({tag:e.tagName,cls:e.className,text:e.innerText,parent:e.parentElement.className}))"));return result;}
             if(nativeChat){

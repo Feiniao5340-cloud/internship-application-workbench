@@ -9,7 +9,7 @@ import re
 import sqlite3
 
 BEIJING = timezone(timedelta(hours=8))
-PLATFORMS = {"boss": "BOSS直聘", "shixiseng": "实习僧", "zhilian": "智联招聘", "job51": "应届生实习"}
+PLATFORMS = {"boss": "BOSS直聘", "shixiseng": "实习僧", "zhilian": "智联招聘"}
 FAULT_TYPES = {"round_failed", "retry_failed", "round_expired", "manual_delivery_failed"}
 
 
@@ -50,19 +50,29 @@ def build_report(database, day, now=None):
         read_occurrences = Counter()
         # Read only status metadata: never include resume, account or job descriptions in the report.
         existing = set()
-        for platform, job, rid, already in db.execute(
-            "SELECT platform,job_id,round_id,json_extract(body,'$.alreadySubmittedOnPlatform') FROM candidates"):
+        actual = set()
+        for platform, job, rid, raw in db.execute(
+            "SELECT platform,job_id,round_id,body FROM candidates"):
+            entry = json.loads(raw)
+            already = entry.get("alreadySubmittedOnPlatform", False)
             if already and rid in rounds:
                 existing.add((platform, job))
+            if rid in rounds and entry.get("status") == "complete" and not already:
+                actual.add((platform, job))
             if rid in rounds and platform in PLATFORMS:
                 reads[platform].add(job)
                 read_occurrences[platform] += 1
         confirmed = {p: set() for p in PLATFORMS}
         uncertain = {p: set() for p in PLATFORMS}
-        for platform, job, state in db.execute("SELECT platform,job_id,state FROM claims WHERE day=?", (day.isoformat(),)):
+        historical = {p: set() for p in PLATFORMS}
+        for platform, job, state, claim_day in db.execute("SELECT platform,job_id,state,day FROM claims WHERE day<=?", (day.isoformat(),)):
             if platform not in PLATFORMS:
                 continue
-            if state == "confirmed" and (platform, job) not in existing:
+            if claim_day < day.isoformat():
+                if state == "confirmed":
+                    historical[platform].add(job)
+                continue
+            if state == "confirmed" and ((platform, job) not in existing or (platform, job) in actual):
                 confirmed[platform].add(job)
             elif state in {"in_progress", "uncertain"}:
                 uncertain[platform].add(job)
@@ -90,30 +100,39 @@ def build_report(database, day, now=None):
             for (p, rid), failure in failures.items():
                 if p != platform:
                     continue
-                retry_key = (p, rid + "|retry-1")
+                root = re.sub(r"\|retry-\d+$", "", rid)
+                number_match = re.search(r"\|retry-(\d+)$", rid)
+                number = int(number_match[1]) if number_match else 0
+                retry_key = (p, root + "|retry-" + str(number + 1))
+                later_success = any(pp == p and rr.startswith(root + "|retry-") and int(rr.rsplit("|retry-",1)[1]) > number for pp, rr in retry_success)
                 issue = dict(failure)
-                issue["retryResult"] = "重试成功" if retry_key in retry_success else "重试失败" if retry_key in failures else "重试已安排，未见成功记录" if retry_key in retry_started else "未记录自动重试"
-                if rid.endswith("|retry-1"):
-                    issue["retryResult"] = "本次为重试，仍失败"
+                issue["retryResult"] = "重试成功" if later_success else "重试失败" if retry_key in failures else "已安排间隔重试，未见成功记录" if retry_key in retry_started else "未记录自动重试"
+                if number:
+                    issue["retryResult"] = f"第{number}次重试失败；" + issue["retryResult"]
                 issues.append(issue)
             current_rounds = [body for p, body in rounds.values() if p == platform]
             result.append({"platform": platform, "label": label, "searchedJobs": len(reads[platform]),
-                "confirmedDeliveries": len(confirmed[platform]), "unconfirmedDeliveries": len(uncertain[platform] - confirmed[platform]),
+                "confirmedDeliveries": len(confirmed[platform]),
+                "firstTimeDeliveries": len(confirmed[platform] - historical[platform]),
+                "repeatDeliveries": len(confirmed[platform] & historical[platform]),
+                "historicalStatusOnly": sum(p == platform for p, job in existing - actual),
+                "unconfirmedDeliveries": len(uncertain[platform] - confirmed[platform]),
+                "cachedJudgments": sum(r.get("cacheHits",0) for r in current_rounds), "exhaustedRounds": sum(bool(r.get("sourceExhausted")) for r in current_rounds),
                 "readOccurrences": read_occurrences[platform], "preExcludedOccurrences": sum(r.get("preExcluded", 0) for r in current_rounds),
                 "rounds": len(current_rounds), "runningRounds": sum(r.get("state") == "running" for r in current_rounds),
                 "faultCount": len(issues), "faults": issues, "dailyLimits": quotas[platform]})
         return {"date": day.isoformat(), "generatedAt": now.astimezone(BEIJING).isoformat(),
             "partial": day == now.astimezone(BEIJING).date() and now.astimezone(BEIJING).hour < 17,
-            "definitions": {"searchedJobs": "读取过详情的岗位，平台内当日去重；不含仅在列表预过滤的条目", "confirmedDeliveries": "当日已确认完成的新投递，平台内去重；排除网站此前已投递的岗位", "faultCount": "失败轮次或单条投递次数；重试再次失败另计一次，同轮重复日志只计一次；当日上限单独说明"},
-            "platforms": result, "total": {key: sum(p[key] for p in result) for key in ["searchedJobs", "confirmedDeliveries", "unconfirmedDeliveries", "faultCount"]}}
+            "definitions": {"searchedJobs": "读取过详情的岗位，平台内当日去重；不含仅在列表预过滤的条目", "confirmedDeliveries": "当日实际发送并确认完成的有效投递总数，包含跨日再次投递；仅显示历史已投递状态而当天未发送的不计成功", "firstTimeDeliveries": "有效投递中，本地未记录此前确认投递的岗位数", "repeatDeliveries": "有效投递中，此前日期已有确认投递记录、当天再次实际发送成功的岗位数", "historicalStatusOnly": "当天仅核对到网站历史已投状态，没有当天新增发送证据的岗位数", "faultCount": "失败轮次或单条投递次数；重试再次失败另计一次，同轮重复日志只计一次；当日上限单独说明"},
+            "platforms": result, "total": {key: sum(p[key] for p in result) for key in ["searchedJobs", "confirmedDeliveries", "firstTimeDeliveries", "repeatDeliveries", "historicalStatusOnly", "unconfirmedDeliveries", "faultCount"]}}
 
 
 def markdown(report):
-    lines = [f"# 实习投递日报 · {report['date']}（北京时间）", "", "| 平台 | 检索岗位 | 确认投递 | 待核实投递 | 故障次数 |", "|---|---:|---:|---:|---:|"]
+    lines = [f"# 实习投递日报 · {report['date']}（北京时间）", "", "| 平台 | 检索岗位 | 有效投递总数 | 其中首次 | 其中再次 | 待核实投递 | 故障次数 |", "|---|---:|---:|---:|---:|---:|---:|"]
     for p in report["platforms"]:
-        lines.append(f"| {p['label']} | {p['searchedJobs']} | {p['confirmedDeliveries']} | {p['unconfirmedDeliveries']} | {p['faultCount']} |")
+        lines.append(f"| {p['label']} | {p['searchedJobs']} | {p['confirmedDeliveries']} | {p['firstTimeDeliveries']} | {p['repeatDeliveries']} | {p['unconfirmedDeliveries']} | {p['faultCount']} |")
     t = report["total"]
-    lines += [f"| 合计 | {t['searchedJobs']} | {t['confirmedDeliveries']} | {t['unconfirmedDeliveries']} | {t['faultCount']} |", ""]
+    lines += [f"| 合计 | {t['searchedJobs']} | {t['confirmedDeliveries']} | {t['firstTimeDeliveries']} | {t['repeatDeliveries']} | {t['unconfirmedDeliveries']} | {t['faultCount']} |", ""]
     for p in report["platforms"]:
         if p["faults"] or p["dailyLimits"]:
             lines += [f"**{p['label']}故障与上限**", ""]
@@ -124,7 +143,7 @@ def markdown(report):
             lines.append("")
         if p["runningRounds"]:
             lines.append(f"- {p['label']}仍有{p['runningRounds']}轮标记为运行中，数据可能尚未完整。")
-    lines += ["统计口径：检索为读取过详情的岗位，平台内当天去重；投递只计确认完成的新投递，未确认不计成功。预过滤条目未混入检索数。跨平台相同岗位分别统计。", "故障按失败轮次统计，重试仍失败另计一次，同一轮重复错误日志只计一次；当日上限单独列出。"]
+    lines += ["统计口径：有效投递总数包含当天首次投递及对历史岗位的再次投递，均须当天实际发送并确认完成；只有网站历史已投状态不计当天成功。首次与再次按本地历史确认记录区分。检索按平台内当天去重，预过滤条目不计，跨平台分别统计。", "故障按失败轮次统计，重试仍失败另计一次，同一轮重复错误日志只计一次；当日上限单独列出。"]
     if report["partial"]:
         lines.append("当前为当天中途预览，非最终日报。")
     return "\n".join(lines) + "\n"

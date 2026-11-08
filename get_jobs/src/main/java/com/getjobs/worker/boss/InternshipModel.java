@@ -26,14 +26,29 @@ public class InternshipModel {
     public Map<String,Object> status() {
         return Map.of("provider",provider,"model",provider.equals("codex")?codexModel:"API配置","ready",ready,"message",state,"speed",fastMode?"Fast（请求加速）":"Standard");
     }
+    protected String request(String prompt,BooleanSupplier stopped) throws Exception {return provider.equals("codex")?codex(prompt,stopped):apiRequest(prompt);}
+    static boolean transientNetworkFailure(Exception e) {
+        return e instanceof java.util.concurrent.TimeoutException || (e instanceof ModelFailure&&String.valueOf(e.getMessage()).contains("网络"))
+                || processFailure(e.toString(),1).contains("网络");
+    }
+    protected void reconnectWait(BooleanSupplier stopped,int failures) throws InterruptedException {
+        for(int i=0;i<Math.min(120,20*failures)&&!stopped.getAsBoolean();i++)Thread.sleep(250);
+    }
     public String classify(String prompt, BooleanSupplier stopped) {
-        try {
-            String answer = provider.equals("codex") ? codex(prompt, stopped) : apiRequest(prompt);
+        int failures=0;
+        while(true)try {
+            if(stopped.getAsBoolean())throw new InterruptedException("模型任务已暂停");
+            String answer = request(prompt,stopped);
             new JSONObject(answer);
             ready=true; state="模型连接正常";
             return answer;
         } catch(Exception e) {
             ready=false;
+            if(!stopped.getAsBoolean()&&transientNetworkFailure(e)) {
+                state="模型网络波动，正在自动重连（第"+(++failures)+"次），未执行新的投递";
+                try{reconnectWait(stopped,failures);}catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new IllegalStateException("模型重连已取消",interrupted);}
+                continue;
+            }
             state = stopped.getAsBoolean() ? "模型任务已暂停"
                     : e instanceof ModelFailure ? e.getMessage()
                     : e instanceof java.util.concurrent.TimeoutException ? "模型响应超时，请稍后重试或检查网络"
@@ -43,9 +58,9 @@ public class InternshipModel {
         }
     }
     private String apiRequest(String prompt) {
-        if(!provider.equals("api")) throw new IllegalArgumentException("模型来源无效");
         String key=System.getenv("WORKBENCH_API_KEY"),base=System.getenv("WORKBENCH_API_BASE"),modelName=System.getenv("WORKBENCH_API_MODEL");
         if(base!=null&&!base.isBlank())return PortableModelApi.send(base,key,modelName,prompt,timeout);
+        if(!provider.equals("api")) throw new IllegalArgumentException("模型来源无效");
         return api.sendRequest(prompt);
     }
     public Map<String,Object> check(BooleanSupplier stopped) {
@@ -89,7 +104,7 @@ public class InternshipModel {
             try(var input=process.getOutputStream()) {
                 input.write(("只根据提供的文本分类。禁止使用工具、读取文件、访问网络或执行任何操作。\n"+prompt).getBytes(StandardCharsets.UTF_8));
             }
-            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(timeout);
+            long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(Math.min(timeout,60));
             while(!process.waitFor(250,TimeUnit.MILLISECONDS)) {
                 if(stopped.getAsBoolean()) throw new InterruptedException("模型已暂停");
                 if(System.nanoTime()>deadline) throw new java.util.concurrent.TimeoutException("模型响应超时");
@@ -103,10 +118,14 @@ public class InternshipModel {
                 process.descendants().forEach(ProcessHandle::destroyForcibly);process.destroyForcibly();
                 process.waitFor(5,TimeUnit.SECONDS);
             }
-            Files.deleteIfExists(schema); Files.deleteIfExists(output); Files.deleteIfExists(errors);
-            // Only remove our empty run directory; never recursively delete arbitrary model output.
-            try { Files.deleteIfExists(run); } catch(DirectoryNotEmptyException ignored) {}
+            cleanupRun(run,schema,output,errors);
         }
+    }
+    /** Windows child handles may briefly retain stderr after exit. Cleanup must not replace a result or its real failure. */
+    static void cleanupRun(Path run,Path... files) {
+        for(Path file:files)try { Files.deleteIfExists(file); } catch(java.io.IOException ignored) { /* Private run file; never publish or log its contents. */ }
+        // Remove only this empty run directory, never recursively delete model output.
+        try { Files.deleteIfExists(run); } catch(java.io.IOException ignored) {}
     }
     private static class ModelFailure extends IllegalStateException { ModelFailure(String message){super(message);} }
     static String readErrorTail(Path errors) throws java.io.IOException {
@@ -122,7 +141,7 @@ public class InternshipModel {
         if(text.matches("(?s).*(usage limit|rate.limit|quota|too many requests|\\b429\\b).*"))return "模型额度或请求频率已达上限，请等待恢复";
         if(text.matches("(?s).*(unauthorized|not logged in|authentication|token expired|refresh.token|\\b401\\b).*"))return "模型登录失效，请重新登录Codex";
         if(text.matches("(?s).*(unsupported model|model.not.found|model[^\\n]*does not exist|invalid[^\\n]*service.tier).*"))return "模型或Fast参数不可用，请检查模型配置";
-        if(text.matches("(?s).*(stream disconnected|connection|tls|dns|timed out|network|unexpected.eof|\\b50[234]\\b).*"))return "模型网络连接中断，请检查网络或代理后重试";
+        if(text.matches("(?s).*(stream disconnected|connection|reconnecting|tls|dns|timed out|network|unexpected.eof|\\b50[234]\\b).*"))return "模型网络连接中断，请检查网络或代理后重试";
         return "模型程序未返回有效结果（退出码"+exit+"），未执行投递";
     }
     static JSONObject schema() {

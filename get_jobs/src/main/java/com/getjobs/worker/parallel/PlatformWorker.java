@@ -27,7 +27,8 @@ public class PlatformWorker implements RoundDispatcher.Worker {
         store=new PlatformStore(repository,id);browser=baseBrowser.isolated(id,Path.of("data","parallel","browsers",id),live,protect);
         nativeSites=id.equals("job51")?new InternshipYingjiesheng(store,this::config):new InternshipNativeSites(store,id,this::config);
         runner=base.isolated(store,browser,model,live,sending,modeling,nativeSites,new InternshipRunner.DeliveryGate(){
-            public boolean claim(String job,JSONObject entry){String day=today();if(!repository.claim(id,"default",job,day))return false;automaticClaimDays.put(job,day);return true;}
+            public boolean dailyTargetExceeded(){return ContinuousDeliveryPolicy.exceeded(repository,today());}
+            public boolean claim(String job,JSONObject entry){String day=today();if(dailyTargetExceeded())return false;if(!repository.claim(id,"default",job,day))return false;automaticClaimDays.put(job,day);return true;}
             public void finish(String job,JSONObject entry){String day=automaticClaimDays.remove(job);if(day!=null)repository.finishClaim(id,"default",job,day,entry==null?"native_attempted":entry.optString("status","screened"));}
         });
     }
@@ -41,7 +42,7 @@ public class PlatformWorker implements RoundDispatcher.Worker {
         if(id.equals("job51"))c.put("siteAdapter",InternshipYingjiesheng.ADAPTER);
         for(String key:List.of("maxScan","maxSend","intervalSeconds","refreshRounds","keywords"))if(config.has(key))c.put(key,config.get(key));
         boolean ready=config.optBoolean("resumeReady"),accepted=liveVerified();
-        if(id.equals("shixiseng"))c.put("shixisengResumeConfirmed",ready);
+        c.put("directDelivery",true).put("intervalSeconds",0).put("refreshRounds",0);
         c.put("mode",sending&&config.optBoolean("sendEnabled")&&ready&&accepted&&!protectedAccount()?"auto":"scan");
         InternshipPolicy.validateSettings(c);return c;
     }
@@ -52,7 +53,7 @@ public class PlatformWorker implements RoundDispatcher.Worker {
         return proof!=null&&proof.optBoolean("liveSubmissionVerified")&&(!id.equals("job51")||proof.optString("adapter").equals(InternshipYingjiesheng.ADAPTER));
     }
     @Override public String blocked(String day) {
-        if(manualBrowser)return "浏览器正在人工处理；请点击返回无界面运行后再执行轮次";
+        if(manualBrowser)return "浏览器正在人工处理；处理完成后请点击返回后台运行";
         JSONObject config=config();if(day.equals(config.optString("holdDate")))return config.optString("holdReason");
         JSONObject state=store.scheduleState().getJSONObject("platforms").getJSONObject(id);
         if(day.equals(state.optString("quotaDate")))return "该平台今日已达到上限";
@@ -62,37 +63,53 @@ public class PlatformWorker implements RoundDispatcher.Worker {
         if(protectedAccount())throw new IllegalStateException("生产账号保护：本次开发不登录或投递旧版BOSS/实习僧账号");
         if(manualBrowser)throw new IllegalStateException("请先返回无界面运行");
         prepareAutomaticBrowser();
-        if(job.optInt("retryAttempt")==1)prepareRetry(job);
-        JSONObject c=effective().put("source",job.getString("source"));store.saveSettings(c);
-        if(job.optInt("retryAttempt")==1) {
-            long sent=store.records().toMap().values().stream().map(v->new JSONObject((Map<?,?>)v)).filter(e->e.optString("roundId").equals(job.optString("retryRoundId"))&&e.optString("status").equals("complete")).count();
+        if(job.optInt("retryAttempt")>0)prepareRetry(job);
+        JSONObject c=effective().put("source",job.getString("source"));if(job.optBoolean("continuous"))c.put("continuousDelivery",true);store.saveSettings(c);
+        if(job.optInt("retryAttempt")>0) {
+            long sent=store.records().toMap().values().stream().map(v->new JSONObject((Map<?,?>)v)).filter(e->retryRounds(job).contains(e.optString("roundId"))&&e.optString("status").equals("complete")&&completedToday(e)).count();
             int remaining=c.getInt("maxSend")-(int)sent;if(remaining<=0)c.put("mode","scan");else c.put("maxSend",remaining);store.saveSettings(c);
         }
         store.updateSchedule(s->s.put("day",today()).put("active",new JSONObject(job.toString())));
         runner.startConfiguredRound(c,job.getString("id"),Instant.parse(job.getString("deadline")));
     }
+    @Override public JSONObject recoverySeed(){return new JSONObject().put("source",store.settings().optString("source","search"))
+            .put("outcome",new JSONObject().put("summary",store.roundSummary()));}
+    private boolean completedToday(JSONObject entry){
+        try{return Instant.parse(entry.getString("updatedAt")).atZone(RoundDispatcher.ZONE).toLocalDate().toString().equals(today());}
+        catch(RuntimeException e){return false;}
+    }
+    private java.util.Set<String> retryRounds(JSONObject job){
+        var ids=new java.util.HashSet<String>();if(job.has("retryRoundId"))ids.add(job.getString("retryRoundId"));
+        if(job.optJSONArray("retryRoundIds")!=null)for(Object id:job.getJSONArray("retryRoundIds"))ids.add(String.valueOf(id));return ids;
+    }
     private void prepareRetry(JSONObject job) {
         String day=today();JSONObject config=config(),state=store.scheduleState().getJSONObject("platforms").getJSONObject(id);
         String reason=blocked(day);
-        if(day.equals(state.optString("quotaDate"))||reason.contains("用户手动暂停")||reason.contains("人工处理"))throw new IllegalStateException("人工暂停、验证处理或当日上限仍有效，未自动恢复");
-        JSONObject entries=store.records();
-        for(String key:entries.keySet()) {
-            JSONObject entry=entries.getJSONObject(key);
-            if(!entry.optString("roundId").equals(job.optString("retryRoundId")))continue;
-            if(!store.blocksRetry(entry)||entry.optString("status").equals("complete"))continue;
-            // Never replay an uncertain submission. The retry may only read its receipt.
-            if(!id.equals("zhilian")||!entry.optString("status").equals("native_attempted"))throw new IllegalStateException("存在未确认的发送，自动重试仅核对回执，未重新发送");
-            browser.ensureReady();browser.callOnPlaywright(()->nativeSites.verifyExistingReceipt(key,entry,browser.getBossPage(),entry.getJSONObject("job").optString("navigationUrl",entry.getJSONObject("job").getString("url"))));
-            repository.resolveConfirmed(id,key);
-        }
+        if(day.equals(state.optString("quotaDate"))||RoundDispatcher.protectedPause(reason))throw new IllegalStateException("人工暂停、验证处理或当日上限仍有效，未自动恢复");
+        if(reason.contains("安全验证")||reason.contains("验证码")||reason.contains("访问受限"))throw new IllegalStateException("网站需要人工完成安全验证或解除访问限制；本次仅检查暂停状态，未操作网页");
+        // Uncertain jobs retain their individual record/claim locks and are skipped by the runner.
+        // Recover the platform's technical hold so other jobs can still be processed.
         config.remove("holdDate");config.remove("holdReason");repository.document(id,"config",config);
         store.updateSchedule(s->{JSONObject target=s.getJSONObject("platforms").getJSONObject(id);target.remove("holdDate");target.remove("holdReason");});
     }
     @Override public void stop(){runner.stop();}
     @Override public JSONObject outcome(JSONObject job) {
         JSONObject result=new JSONObject().put("message",runner.status().get("progress")).put("summary",store.roundSummary());
-        for(Object item:store.scheduleState().getJSONArray("completed")) {JSONObject completed=(JSONObject)item;if(completed.optString("id").equals(job.getString("id")))result.put("failed",completed.optString("status").equals("paused")&&!completed.optString("message").contains("时段已结束"));}
+        for(Object item:store.scheduleState().getJSONArray("completed")) {JSONObject completed=(JSONObject)item;if(completed.optString("id").equals(job.getString("id")))result.put("failed",completed.optString("status").equals("paused")&&!completed.optString("message").contains("时段已结束")&&!completed.optString("message").contains("今日有效投递已超过200份")).put("message",completed.optString("message",result.optString("message")));}
+        String message=result.optString("message");
+        if(id.equals("boss")&&BossTrafficPolicy.restricted("",message)){JSONObject c=config();c.put("enabled",false);repository.document(id,"config",c);}
+        if(result.optBoolean("failed")&&!manualBrowser&&InternshipJobWatchdog.attentionRequired(message))showFaultBrowser();
         return result;
+    }
+    void showFaultBrowser() {
+        if(!live||protectedAccount()||manualBrowser)return;
+        try {
+            browser.setBackgroundMode(false);browser.setHeadlessMode(false);browser.ensureReady();
+            browser.callOnPlaywright(()->{browser.getBossPage().bringToFront();return null;});
+            manualBrowser=true;
+        } catch(RuntimeException error) {
+            repository.event(id,store.roundSummary().optString("id"),"fault_window_failed","故障已保留，但未能显示人工处理窗口；请从工作台手动打开");
+        }
     }
     public void reserveControl(){if(runner.isRunning()||!controlBusy.compareAndSet(false,true))throw new IllegalStateException("该平台正在运行");}
     public Map<String,Object> checkReservedSession() { return checkReservedSession(false); }
@@ -108,11 +125,12 @@ public class PlatformWorker implements RoundDispatcher.Worker {
     public Object reservedDiagnostic(String url) {
         if(!controlBusy.get())throw new IllegalStateException("未取得平台控制名额");
         try{if(!browser.isInitialized())return Map.of("message","浏览器尚未打开");
-            if(id.equals("shixiseng")&&(url==null||url.isBlank()))return runner.shixisengDiagnostic();
+            if(id.equals("shixiseng"))return runner.shixisengDiagnostic(url);
             return browser.callOnPlaywright(()->url==null||url.isBlank()?nativeSites.diagnostic(browser.getBossPage()):nativeSites.inspectDetail(browser.getBossPage(),url));}
         finally{controlBusy.set(false);}
     }
     public synchronized void manualSend(String job,boolean acceptance) {
+        if(ContinuousDeliveryPolicy.exceeded(repository,today()))throw new IllegalStateException("三平台今日有效投递已超过200份，停止新增发送");
         if(running())throw new IllegalStateException("该平台正在运行");
         if(manualBrowser)throw new IllegalStateException("请先返回无界面运行");
         prepareAutomaticBrowser();
@@ -151,8 +169,12 @@ public class PlatformWorker implements RoundDispatcher.Worker {
             }
             if(!status.equals("complete")) {
                 String reason=String.valueOf(runner.status().get("progress"));
-                store.holdPlatform(id,today(),reason);
-                repository.event(id,"manual|"+claim.getKey(),"manual_delivery_failed",reason+"；该平台已暂停，请核对投递记录后处理");
+                if(InternshipRunner.jobLocalUncertainty(entry,reason)) {
+                    repository.event(id,"manual|"+claim.getKey(),"delivery_unconfirmed","该岗位投递待核实，已单独锁定；其他岗位继续处理");
+                }else {
+                    store.holdPlatform(id,today(),reason);if(InternshipJobWatchdog.attentionRequired(reason))showFaultBrowser();
+                    repository.event(id,"manual|"+claim.getKey(),"manual_delivery_failed",reason+"；该平台已暂停并尝试显示人工处理窗口");
+                }
             }
         }manualClaims.clear();
     }

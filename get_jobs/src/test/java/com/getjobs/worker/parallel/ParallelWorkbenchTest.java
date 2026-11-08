@@ -13,12 +13,21 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ParallelWorkbenchTest {
+    @Test void retiredPlatformKeepsHistoryButCannotResumeOrSendAndModelPoolHasThreeSlots(){
+        assertEquals(3,((List<?>)service.status().get("platforms")).size());
+        assertEquals(3,((Map<?,?>)service.status().get("model")).get("maxConcurrent"));
+        assertFalse(service.worker("job51").config().getBoolean("enabled"));
+        assertFalse(service.worker("job51").config().getBoolean("sendEnabled"));
+        assertThrows(IllegalStateException.class,()->service.resume("job51"));
+        assertThrows(IllegalStateException.class,()->service.continueNative("job51","old-job"));
+        assertDoesNotThrow(()->service.rounds("job51"));
+    }
     @TempDir Path directory;
     ParallelWorkbench service;
     ParallelRepository repo;
     Map<String,InternshipRunner> forks;
     @BeforeEach void setup(){
-        repo=new ParallelRepository(directory.resolve("test.db"));repo.document("_global","profile",InternshipPolicy.defaults().put("confirmed",true).put("resumeText","用户研究和PRD").put("targetDirections","库存分析实习").put("keywords",new JSONArray().put("库存分析实习")));
+        repo=new ParallelRepository(directory.resolve("test.db"));repo.document("_global","profile",InternshipPolicy.defaults().put("confirmed",true).put("resumeText","用户研究和PRD").put("targetDirections","产品实习").put("keywords",new JSONArray().put("产品实习")));
         var base=mock(InternshipRunner.class);var browser=mock(PlaywrightManager.class);var model=mock(InternshipModel.class);forks=new HashMap<>();when(model.status()).thenReturn(Map.of("model","gpt-6-luna"));
         when(browser.isolated(anyString(),any(),anyBoolean(),anyBoolean())).thenAnswer(call->mock(PlaywrightManager.class));
         when(base.isolated(any(),any(),any(),anyBoolean(),anyBoolean(),anyBoolean(),any(),any())).thenAnswer(call->{String id=((PlatformStore)call.getArgument(0)).settings().optString("platform");var fork=mock(InternshipRunner.class);when(fork.status()).thenReturn(Map.of("progress","测试就绪"));return fork;});
@@ -27,7 +36,7 @@ class ParallelWorkbenchTest {
     }
     @Test void productionAccountsAndResumeAcceptanceCannotBeUnlockedByOrdinarySettings(){
         assertThrows(IllegalStateException.class,()->service.start("boss","recommend"));assertThrows(IllegalArgumentException.class,()->service.saveConfig("job51",new JSONObject().put("liveSubmissionVerified",true)));
-        service.saveConfig("job51",new JSONObject().put("resumeReady",true).put("sendEnabled",true));assertEquals("scan",service.worker("job51").effective().getString("mode"));
+        assertThrows(IllegalStateException.class,()->service.saveConfig("job51",new JSONObject().put("resumeReady",true).put("sendEnabled",true)));assertEquals("scan",service.worker("job51").effective().getString("mode"));
         assertThrows(IllegalStateException.class,()->service.deliver("job51","job",true));verify(forks.get("job51"),never()).deliver(anyString());
     }
     @Test void replacementDoesNotInherit51jobResumeOrAcceptance(){
@@ -54,7 +63,7 @@ class ParallelWorkbenchTest {
         repo.document("lagou","historical",new JSONObject().put("retained",true));
         assertThrows(IllegalStateException.class,()->service.saveConfig("lagou",new JSONObject().put("enabled",true)));
         assertThrows(IllegalStateException.class,()->service.start("lagou","search"));assertThrows(IllegalStateException.class,()->service.checkSession("lagou"));assertThrows(IllegalStateException.class,()->service.deliver("lagou","old",true));
-        assertEquals(4,((List<?>)service.status().get("platforms")).size());assertTrue(repo.document("lagou","historical").getBoolean("retained"));
+        assertEquals(3,((List<?>)service.status().get("platforms")).size());assertTrue(repo.document("lagou","historical").getBoolean("retained"));
     }
     @Test void manualBrowserBlocksRoundsUntilExplicitReturnWithoutClearingExistingHolds(){
         var worker=service.worker("zhilian");ReflectionTestUtils.setField(service,"live",true);
@@ -76,13 +85,55 @@ class ParallelWorkbenchTest {
         verify(worker.browser,never()).checkAndSaveBossSession();assertTrue(worker.blocked("2026-10-20").contains("人工处理"));
     }
     @Test void onlyAuthorizedPlatformCanUseBackgroundChrome() {
-        for(String id:List.of("boss","job51","shixiseng","zhilian")){service.saveConfig(id,new JSONObject().put("browserMode","background"));assertTrue(service.worker(id).backgroundBrowser());}
+        for(String id:List.of("boss","shixiseng","zhilian")){service.saveConfig(id,new JSONObject().put("browserMode","background"));assertTrue(service.worker(id).backgroundBrowser());}
         assertThrows(IllegalArgumentException.class,()->service.saveConfig("lagou",new JSONObject().put("browserMode","background")));
-        service.saveConfig("job51",new JSONObject().put("browserMode","background"));
-        assertTrue(service.worker("job51").backgroundBrowser());assertTrue(service.worker("shixiseng").backgroundBrowser());
+        assertThrows(IllegalArgumentException.class,()->service.saveConfig("job51",new JSONObject().put("browserMode","background")));
+        assertFalse(service.worker("job51").backgroundBrowser());assertTrue(service.worker("shixiseng").backgroundBrowser());
         service.saveConfig("boss",new JSONObject().put("browserMode","background"));assertTrue(service.worker("boss").backgroundBrowser());
-        assertEquals("background",service.worker("job51").status().get("browserMode"));
+        assertFalse(Platforms.available("job51"));
         assertThrows(IllegalArgumentException.class,()->service.saveConfig("job51",new JSONObject().put("browserMode","invalid")));
     }
     @Test void processShutdownPreservesSavedScheduleButExplicitPauseDisablesIt(){service.enableSchedule(true);service.close();assertTrue(repo.document("_global","dispatch").getBoolean("enabled"));service.pauseAll();assertFalse(repo.document("_global","dispatch").getBoolean("enabled"));}
+    @Test void laterRetryPreservesUnknownJobLockButCanProcessOtherJobs() {
+        var worker=service.worker("boss");worker.store.save("partial",new JSONObject().put("roundId","original-round").put("status","native_attempted")
+                .put("job",new JSONObject().put("platform","boss").put("title","测试岗位")));
+        JSONObject retry=new JSONObject().put("retryAttempt",4).put("retryRoundId","third-round")
+                .put("retryRoundIds",new JSONArray().put("original-round").put("third-round"));
+        assertDoesNotThrow(()->ReflectionTestUtils.invokeMethod(worker,"prepareRetry",retry));
+        assertEquals("native_attempted",worker.store.get("partial").getString("status"));verify(worker.browser,never()).ensureReady();
+    }
+    @Test void faultWindowShowsOnceAndBlocksOnlyItsOwnPlatformWithoutChangingSavedSettings(){
+        var worker=service.worker("zhilian");ReflectionTestUtils.setField(worker,"live",true);ReflectionTestUtils.setField(worker,"protect",false);
+        JSONObject before=worker.config();
+        worker.store.updateSchedule(s->s.getJSONArray("completed").put(new JSONObject().put("id","failed-round").put("status","paused").put("message","安全验证未完成")));
+        assertTrue(worker.outcome(new JSONObject().put("id","failed-round")).getBoolean("failed"));
+        worker.outcome(new JSONObject().put("id","failed-round"));
+        verify(worker.browser,times(1)).ensureReady();verify(worker.browser,times(1)).setBackgroundMode(false);
+        verify(worker.browser,times(1)).setHeadlessMode(false);
+        assertTrue(worker.blocked("2026-10-28").contains("人工处理"));
+        assertFalse(service.worker("boss").blocked("2026-10-28").contains("人工处理"));
+        assertEquals(before.toString(),worker.config().toString());
+    }
+    @Test void retryBudgetUsesBeijingCalendarDayInsteadOfUtcDay() {
+        var worker=service.worker("boss");var today=LocalDate.now(RoundDispatcher.ZONE);
+        var early=new JSONObject().put("updatedAt",today.atTime(0,30).atZone(RoundDispatcher.ZONE).toInstant().toString());
+        assertEquals(true,ReflectionTestUtils.invokeMethod(worker,"completedToday",early));
+        early.put("updatedAt",today.minusDays(1).atTime(23,30).atZone(RoundDispatcher.ZONE).toInstant().toString());
+        assertEquals(false,ReflectionTestUtils.invokeMethod(worker,"completedToday",early));
+    }
+
+    @Test void verificationRecoveryChecksNeverOpenOrBypassTheSite() {
+        var worker=service.worker("boss");var config=worker.config().put("holdDate",LocalDate.now(RoundDispatcher.ZONE).toString()).put("holdReason","网站安全验证");repo.document("boss","config",config);
+        assertThrows(IllegalStateException.class,()->ReflectionTestUtils.invokeMethod(worker,"prepareRetry",new JSONObject().put("retryAttempt",5)));
+        verify(worker.browser,never()).ensureReady();assertEquals("网站安全验证",worker.config().getString("holdReason"));
+    }
+
+    @Test void sharedGoalCompletionIsNormalAndNeverStartsFailureRecovery() {
+        var w=service.worker("zhilian");
+        w.store.updateSchedule(s->s.getJSONArray("completed").put(new JSONObject().put("id","goal-round").put("status","paused")
+                .put("message","三平台今日有效投递已超过200份，停止新增发送")));
+        JSONObject outcome=w.outcome(new JSONObject().put("id","goal-round"));assertFalse(outcome.getBoolean("failed"));
+        assertTrue(w.blocked("2026-11-01").isBlank());
+    }
+
 }
