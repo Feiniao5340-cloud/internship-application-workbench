@@ -31,10 +31,11 @@ class InternshipFailureNotifierTest {
         store.finishScheduled("manual","暂停请求已收到，将在下一次发送前停止",true,false,new JSONObject());verifyNoInteractions(notifier);
     }
     @Test void notifierPersistsEventAndLaunchesOnceWithoutBlockingOnDesktop() throws Exception {
-        var real=spy(new InternshipFailureNotifier(directory,directory.resolve("fixture.ps1")));
+        Path notifyDir=directory.resolve("notifications");
+        var real=spy(new InternshipFailureNotifier(notifyDir,directory.resolve("fixture.ps1")));
         real.enabled=true;doNothing().when(real).launch(any());real.report("round_failed","08:00","测试失败");
         verify(real).launch(any());
-        try(var files=Files.list(directory)) {Path event=files.filter(p->p.toString().endsWith(".json")).findFirst().orElseThrow();
+        try(var files=Files.list(notifyDir)) {Path event=files.filter(p->p.toString().endsWith(".json")).findFirst().orElseThrow();
             assertEquals("测试失败",new JSONObject(Files.readString(event)).getString("message"));}
     }
 }
