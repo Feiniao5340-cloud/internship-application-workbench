@@ -6,7 +6,7 @@ spring:
   info:
     app:
       name: Get Jobs
-      version: 2.0.1
+      version: 2.3.0
       description: https://github.com/loks666/get_jobs
   banner:
     charset: UTF-8
@@ -28,7 +28,13 @@ spring:
 # 服务器配置
 server:
   address: 127.0.0.1
-  port: 9567  # Portable distribution; localhost only.
+  port: 9537  # 独立开发副本；生产9527保持不变。
+
+management:
+  endpoints:
+    web:
+      exposure:
+        exclude: "*"
 
 internship:
   v2:
@@ -46,7 +52,7 @@ logging:
   pattern:
     console: "%clr(%d{yyyy-MM-dd HH:mm:ss.SSS}){faint} %clr([%thread]){magenta} %clr(%-5level){highlight} %clr(%logger{36}){cyan} %clr(-){faint} %msg%n"
   file:
-    name: ./target/logs/get-jobs.log
+    name: ${WORKBENCH_LOG_FILE:./target/logs/get-jobs.log}
   logback:
     rollingpolicy:
       max-history: 30

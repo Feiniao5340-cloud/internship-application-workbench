@@ -17,9 +17,8 @@ public class PlatformStore extends InternshipStore {
         String day=java.time.LocalDate.now(RoundDispatcher.ZONE).toString();
         super.finishScheduled(slot,message,paused,deadline,summary);
         boolean quota=day.equals(scheduleState().getJSONObject("platforms").getJSONObject(platform).optString("quotaDate"));
-        boolean normalCutoff=deadline&&java.time.ZonedDateTime.now(RoundDispatcher.ZONE).getHour()>=17;
-        if(active&&paused&&deadline&&!normalCutoff)holdPlatform(platform,day,"本轮运行超过时限，已暂停该平台，待核对后恢复");
-        if(active&&paused&&!normalCutoff&&!quota&&!message.contains("暂停请求")&&!message.contains("用户手动暂停"))repository.event(platform,slot,"round_failed",deadline?"本轮运行超过时限，已停止新增投递；"+message:message);
+        boolean normalCutoff=deadline;
+        if(active&&paused&&!normalCutoff&&!quota&&!message.contains("暂停请求")&&!message.contains("用户手动暂停"))repository.event(platform,slot,"round_failed",message);
     }
     @Override public synchronized void platformQuotaReached(String p,String day,String reason) {
         boolean already=day.equals(scheduleState().getJSONObject("platforms").getJSONObject(p).optString("quotaDate"));

@@ -37,7 +37,7 @@ public class InternshipRunner {
     private volatile InternshipJobWatchdog jobWatchdog;
     private int collectionReserveSeconds=300,sendReserveSeconds=60;
     private InternshipNativeSites nativeSites;
-    public interface DeliveryGate {boolean claim(String id,JSONObject entry);void finish(String id,JSONObject entry);default boolean dailyTargetExceeded(){return false;}}
+    public interface DeliveryGate {boolean claim(String id,JSONObject entry);void finish(String id,JSONObject entry);default boolean dailyTargetExceeded(){return false;}default int dailyTarget(){return com.getjobs.worker.parallel.ContinuousDeliveryPolicy.TARGET;}default java.time.LocalTime scheduleEndTime(){return java.time.LocalTime.of(17,0);}}
     private DeliveryGate deliveryGate;
     public InternshipRunner isolated(InternshipStore isolatedStore,PlaywrightManager browser,InternshipModel sharedModel,boolean live,boolean sending,boolean modeling,InternshipNativeSites sites,DeliveryGate gate) {
         InternshipRunner fork=new InternshipRunner(isolatedStore,ai,browser,bossProvider,images,configService);
@@ -53,7 +53,9 @@ public class InternshipRunner {
         return shouldStop() || roundSendLimitReached || scheduledDeadline!=null&&!clock.instant().isBefore(scheduledDeadline.minusSeconds(collectionReserveSeconds));
     }
     boolean sendWindowEnded() {
-        return shouldStop() || isScheduledRun()&&!oneOffBenchmark&&clock.instant().atZone(InternshipSchedule.ZONE).getHour()>=17
+        java.time.LocalTime cutoff=deliveryGate==null?java.time.LocalTime.of(17,0):deliveryGate.scheduleEndTime();
+        if(cutoff==null)cutoff=java.time.LocalTime.of(17,0);
+        return shouldStop() || isScheduledRun()&&!oneOffBenchmark&&!clock.instant().atZone(InternshipSchedule.ZONE).toLocalTime().isBefore(cutoff)
                 || scheduledDeadline!=null&&!clock.instant().isBefore(scheduledDeadline.minusSeconds(sendReserveSeconds));
     }
     private volatile String scheduledSlot="",scheduledRoundId="";
@@ -156,8 +158,12 @@ public class InternshipRunner {
         stopped=false;progress="模型正在重新判断："+entry.getJSONObject("job").optString("title");
         CompletableFuture.runAsync(()->{
             try {
-                entry.put("result",analyze(c,entry.getJSONObject("job"))).put("settingsHash",InternshipPolicy.fingerprint(c))
-                        .put("approved",false).put("assessmentSource",entry.getJSONObject("result").optString("engine","model"));
+                JSONObject job=entry.getJSONObject("job");
+                JSONObject fresh=analyze(c,job,true);
+                entry.put("result",fresh).put("settingsHash",InternshipPolicy.fingerprint(c))
+                        .put("jdHash",InternshipPolicy.hash(job.toString()))
+                        .put("excludedFromPool",false).put("approved",false)
+                        .put("assessmentSource",fresh.optString("engine","model"));
                 store.save(id,entry);progress="岗位判断已更新，请查看理由";
             } catch(Exception e) {progress="判断失败，请检查模型连接";}
             finally {running.set(false);}
@@ -183,25 +189,28 @@ public class InternshipRunner {
             manager.ensureReady();manager.pauseBossMonitoring();
             return manager.callOnPlaywright(()->{
                 JSONObject job=entry.getJSONObject("job");
-                Page detail=BackgroundBrowserPages.create(manager.getBossPage().context());detail.navigate(navigationUrl(job));
-                if(risk(detail) || !verifiedDetail(detail,job))throw new IllegalStateException("岗位详情或身份核对失败，未发送消息");
-                Locator button=detail.locator("a.btn-startchat,a.op-btn-chat").first();button.waitFor();
-                button.click();detail.locator("#chat-input[contenteditable='true'],textarea.input-area").first().waitFor();
-                detail.waitForTimeout(1000);
-                Object snapshot=detail.evaluate("""
-                    () => ({url:location.href.split('?')[0],text:document.body.innerText.slice(-12000),
-                      ownMessages:Array.from(document.querySelectorAll('.chat-conversation li.message-item.item-myself')).map(e=>({text:e.innerText,classes:e.className,images:e.querySelectorAll('.image-container img,.image-box img,img.message-image').length,imageDetails:Array.from(e.querySelectorAll('img.message-image')).map(i=>({width:i.naturalWidth,height:i.naturalHeight,complete:i.complete}))})),
-                      elements:Array.from(document.querySelectorAll('.chat-conversation [class*=chat],.chat-conversation [class*=boss],.chat-conversation [class*=message]')).slice(0,60).map(e=>({tag:e.tagName,cls:e.className,text:e.innerText?.slice(0,2500)}))})
-                    """);
-                JSONObject inspection=new JSONObject((Map<?,?>)snapshot);
-                inspection.put("headerText",conversationIdentity(detail));
-                java.nio.file.Path screenshot=java.nio.file.Path.of("data","internship","diagnostics","conversation-"+id+".png").toAbsolutePath();
+                Page detail=BackgroundBrowserPages.create(manager.getBossPage().context());
                 try {
-                    java.nio.file.Files.createDirectories(screenshot.getParent());
-                    detail.locator(".chat-conversation").first().screenshot(new Locator.ScreenshotOptions().setPath(screenshot));
-                    inspection.put("screenshotPath",screenshot.toString());
-                } catch(Exception ignored) { /* Text inspection remains usable if capture fails. */ }
-                return inspection.toMap();
+                    detail.navigate(navigationUrl(job));
+                    if(risk(detail) || !verifiedDetail(detail,job))throw new IllegalStateException("岗位详情或身份核对失败，未发送消息");
+                    Locator button=detail.locator("a.btn-startchat,a.op-btn-chat").first();button.waitFor();
+                    button.click();detail.locator("#chat-input[contenteditable='true'],textarea.input-area").first().waitFor();
+                    detail.waitForTimeout(1000);
+                    Object snapshot=detail.evaluate("""
+                        () => ({url:location.href.split('?')[0],text:document.body.innerText.slice(-12000),
+                          ownMessages:Array.from(document.querySelectorAll('.chat-conversation li.message-item.item-myself')).map(e=>({text:e.innerText,classes:e.className,images:e.querySelectorAll('.image-container img,.image-box img,img.message-image').length,imageDetails:Array.from(e.querySelectorAll('img.message-image')).map(i=>({width:i.naturalWidth,height:i.naturalHeight,complete:i.complete}))})),
+                          elements:Array.from(document.querySelectorAll('.chat-conversation [class*=chat],.chat-conversation [class*=boss],.chat-conversation [class*=message]')).slice(0,60).map(e=>({tag:e.tagName,cls:e.className,text:e.innerText?.slice(0,2500)}))})
+                        """);
+                    JSONObject inspection=new JSONObject((Map<?,?>)snapshot);
+                    inspection.put("headerText",conversationIdentity(detail));
+                    java.nio.file.Path screenshot=java.nio.file.Path.of("data","internship","diagnostics","conversation-"+id+".png").toAbsolutePath();
+                    try {
+                        java.nio.file.Files.createDirectories(screenshot.getParent());
+                        detail.locator(".chat-conversation").first().screenshot(new Locator.ScreenshotOptions().setPath(screenshot));
+                        inspection.put("screenshotPath",screenshot.toString());
+                    } catch(Exception ignored) { /* Text inspection remains usable if capture fails. */ }
+                    return inspection.toMap();
+                } finally { detail.close(); }
             });
         } finally {manager.resumeBossMonitoring();running.set(false);}
     }
@@ -231,24 +240,28 @@ public class InternshipRunner {
     public boolean isScheduledRun() {return !scheduledSlot.isBlank();}
     public boolean shouldStop() {
         if(!stopped&&isScheduledRun()&&!deliveryInFlight&&deliveryGate!=null&&deliveryGate.dailyTargetExceeded()){
-            stopped=true;scheduledDeadlineReached=true;progress="三平台今日有效投递已超过200份，停止新增发送";
+            int limit=deliveryGate.dailyTarget();
+            if(limit<=0)limit=com.getjobs.worker.parallel.ContinuousDeliveryPolicy.TARGET;
+            stopped=true;scheduledDeadlineReached=true;progress="今日有效投递已超过"+limit+"份，停止新增发送";
         }
         // Cooperative send cancellation preserves the attempt lock and receipt checks. Never kill an active sender.
         if(deliveryInFlight&&deliveryStartedNanos!=0&&System.nanoTime()-deliveryStartedNanos>=java.util.concurrent.TimeUnit.SECONDS.toNanos(60))return true;
-        if(!stopped&&scheduledDeadline!=null&&(!deliveryInFlight||clock.instant().atZone(InternshipSchedule.ZONE).getHour()>=17)&&!clock.instant().isBefore(scheduledDeadline)) {
+        if(!stopped&&scheduledDeadline!=null&&!deliveryInFlight&&!clock.instant().isBefore(scheduledDeadline)) {
             stopped=true;scheduledDeadlineReached=true;progress="本轮时段已结束，停止新增投递";
         }
         return stopped;
     }
     public void checkScheduledDeadline() {shouldStop();}
-    public void stop() {
+    public void stop() { stop(true); }
+    public void stopWithoutHold() { stop(false); }
+    private void stop(boolean holdForDay) {
         stopped=true;progress="暂停请求已收到，将在下一次发送前停止";
-        if(isScheduledRun())store.holdPlatform(scheduledPlatform,clock.instant().atZone(InternshipSchedule.ZONE).toLocalDate().toString(),"用户手动暂停，今天不再自动启动新轮次");
+        if(holdForDay&&isScheduledRun())store.holdPlatform(scheduledPlatform,clock.instant().atZone(InternshipSchedule.ZONE).toLocalDate().toString(),"用户手动暂停，今天不再自动启动新轮次");
     }
     public void deliver(String id) {
         JSONObject c=store.settings(), entry=store.get(id);
         if(!liveEnabled || !sendingEnabled) throw new IllegalStateException("真实投递尚未开启");
-        if(entry==null || entry.optBoolean("excludedFromPool") || !InternshipPolicy.formalReason(entry.getJSONObject("job")).isBlank()
+        if(entry==null || entry.optBoolean("excludedFromPool") || !InternshipPolicy.preFilterReason(c,entry.getJSONObject("job")).isBlank()
                 || !entry.optBoolean("approved") || !InternshipPolicy.deliveryEligible(c,entry)
                 || !entry.optString("settingsHash").equals(InternshipPolicy.fingerprint(c)))
             throw new IllegalStateException("先审核并批准当前资料下的匹配岗位");
@@ -265,7 +278,7 @@ public class InternshipRunner {
             if(!running.compareAndSet(false,true))throw new IllegalStateException("平台正在运行");
             stopped=false;progress="正在核对站内简历投递";
             CompletableFuture.runAsync(()->{
-                try {manager.ensureReady();manager.callOnPlaywright(()->nativeSites.deliver(c,id,entry,manager.getBossPage(),this::shouldStop));progress="站内简历投递已确认";}
+                try {manager.ensureReady();boolean ok=manager.callOnPlaywright(()->nativeSites.deliver(c,id,entry,manager.getBossPage(),this::shouldStop));progress=ok?"站内简历投递已确认":"未新增投递，请查看平台记录";}
                 catch(Exception e){progress="已停止："+e.getMessage();}finally{running.set(false);}
             });return;
         }
@@ -355,11 +368,15 @@ public class InternshipRunner {
         JSONObject settings=store.settings().put("source",source).put("mode","auto").put("platform",platform);
         start(settings,deadline,slot,true);
     }
+    public void startBenchmark(JSONObject settings,String slot,java.time.Instant deadline) {
+        collectionReserveSeconds=5400;sendReserveSeconds=0;
+        start(new JSONObject(settings.toString()),deadline,slot,true);
+    }
     public void startConfiguredRound(JSONObject settings,String slot,java.time.Instant deadline) {
         if(!clock.instant().isBefore(deadline))throw new IllegalStateException("本时段已过期");
         long budget=java.time.Duration.between(clock.instant(),deadline).toSeconds();
-        collectionReserveSeconds=(int)Math.min(120,budget);
-        sendReserveSeconds=collectionReserveSeconds;
+        collectionReserveSeconds=budget>=180?120:(int)Math.max(0,budget/3);
+        sendReserveSeconds=budget>=180?120:(int)Math.max(0,budget/6);
         start(new JSONObject(settings.toString()),deadline,slot,settings.optBoolean("autoConfirmReview",false));
     }
     private void start(JSONObject settings,java.time.Instant deadline,String slot,boolean autoReview) {
@@ -437,8 +454,14 @@ public class InternshipRunner {
     private void judgmentComplete(){if(jobWatchdog!=null)jobWatchdog.success();}
 
     public JSONObject analyze(JSONObject settings, JSONObject job) {
-        JSONObject previous=store.get(InternshipPolicy.hash(job.optString("url")));
-        if(previous!=null&&previous.optJSONObject("result")!=null&&!previous.getJSONObject("result").optBoolean("pendingModel")&&previous.optString("settingsHash").equals(InternshipPolicy.fingerprint(settings))&&previous.optString("jdHash").equals(InternshipPolicy.hash(job.toString())))return new JSONObject(previous.getJSONObject("result").toString());
+        return analyze(settings, job, false);
+    }
+
+    public JSONObject analyze(JSONObject settings, JSONObject job, boolean forceFresh) {
+        if(!forceFresh) {
+            JSONObject previous=store.get(InternshipPolicy.hash(job.optString("url")));
+            if(previous!=null&&previous.optJSONObject("result")!=null&&!previous.getJSONObject("result").optBoolean("pendingModel")&&previous.optString("settingsHash").equals(InternshipPolicy.fingerprint(settings))&&previous.optString("jdHash").equals(InternshipPolicy.hash(job.toString())))return new JSONObject(previous.getJSONObject("result").toString());
+        }
         JSONObject preliminary = InternshipPolicy.evaluate(settings, job, "");
         if (!preliminary.getString("reason").equals("模型请求失败或JSON不符合约定")) return preliminary.put("engine","local-rule");
         if(!modelEnabled) return InternshipPolicy.review("已采集完整岗位描述，等待本聊天判断或配置模型服务").put("pendingModel",true);
@@ -459,8 +482,33 @@ public class InternshipRunner {
         } catch (Exception e) { String detail=model==null?"模型调用失败":String.valueOf(model.status().getOrDefault("message","模型调用失败"));return InternshipPolicy.review(detail+"；未执行沟通").put("pendingModel",true); }
     }
 
+    private static final Map<String,String> BOSS_CITY_CODES=Map.ofEntries(
+            Map.entry("全国","100010000"),Map.entry("北京","101010100"),Map.entry("上海","101020100"),Map.entry("天津","101030100"),
+            Map.entry("重庆","101040100"),Map.entry("哈尔滨","101050100"),Map.entry("长春","101060100"),Map.entry("沈阳","101070100"),
+            Map.entry("大连","101070200"),Map.entry("石家庄","101090100"),Map.entry("太原","101100100"),Map.entry("西安","101110100"),
+            Map.entry("济南","101120100"),Map.entry("青岛","101120200"),Map.entry("郑州","101180100"),Map.entry("南京","101190100"),
+            Map.entry("无锡","101190200"),Map.entry("苏州","101190400"),Map.entry("武汉","101200100"),Map.entry("杭州","101210100"),
+            Map.entry("宁波","101210400"),Map.entry("合肥","101220100"),Map.entry("福州","101230100"),Map.entry("厦门","101230200"),
+            Map.entry("长沙","101250100"),Map.entry("成都","101270100"),Map.entry("广州","101280100"),Map.entry("深圳","101280600"),
+            Map.entry("珠海","101280700"),Map.entry("佛山","101280800"),Map.entry("东莞","101281600"),Map.entry("昆明","101290100"),
+            Map.entry("南宁","101300100"));
+
+    static List<String> bossCityCodes(JSONObject c, BossConfig nativeConfig) {
+        List<String> resolved=new ArrayList<>();
+        JSONArray wanted=c.optJSONArray("cities");
+        if(wanted!=null) {
+            for(Object item:wanted) {
+                String name=String.valueOf(item).replace("市","").trim();
+                String code=BOSS_CITY_CODES.get(name);
+                if(code!=null&&!resolved.contains(code))resolved.add(code);
+            }
+        }
+        if(!resolved.isEmpty())return resolved;
+        if(nativeConfig!=null&&nativeConfig.getCityCode()!=null&&!nativeConfig.getCityCode().isEmpty())return nativeConfig.getCityCode();
+        return List.of("100010000");
+    }
+
     void scan(JSONObject c) {
-        store.archiveFormalRecords();
         String roundId=beginGuardedRound(c);
         if(isScheduledRun())scheduledRoundId=roundId;
         Page list = manager.getBossPage();
@@ -470,12 +518,13 @@ public class InternshipRunner {
         if (c.getString("source").equals("recommend")) urls.add("https://www.zhipin.com/web/geek/jobs?city=100010000");
         else {
             if (c.getJSONArray("keywords").isEmpty()) throw new IllegalStateException("搜索模式需要关键词");
-            // Existing Boss settings supply native filters; InternshipPolicy checks cities against the actual JD.
-            BossConfig nativeConfig = configService.getBossConfig();
-            List<String> cityCodes = nativeConfig.getCityCode();
-            if (cityCodes == null || cityCodes.isEmpty()) cityCodes = List.of("100010000");
+            BossConfig nativeConfig = configService==null?null:configService.getBossConfig();
+            List<String> cityCodes = bossCityCodes(c, nativeConfig);
             for (String cityCode : cityCodes) {
-                String base = Boss.buildSearchUrl(nativeConfig, cityCode);
+                // Full-time mode uses clean city URL so legacy BossConfig intern filters cannot contaminate searches.
+                String base = (InternshipPolicy.isIntern(c) && nativeConfig != null)
+                        ? Boss.buildSearchUrl(nativeConfig, cityCode)
+                        : "https://www.zhipin.com/web/geek/jobs?city=" + cityCode;
                 for (Object word : c.getJSONArray("keywords")) urls.add(base + (base.contains("?") ? "&" : "?") + "query=" + URLEncoder.encode(word.toString(), StandardCharsets.UTF_8));
             }
         }
@@ -490,7 +539,11 @@ public class InternshipRunner {
                 list.navigate(url);
                 if (risk(list)) return;
                 list.locator(".job-card-wrap, .job-card-wrapper").first().waitFor();
-                if(!internshipFilter(list))store.recordReadFailure(url,"BOSS实习筛选状态未确认，继续保留硬性条件逐岗核对，未把混合列表当作完整实习推荐");
+                if(InternshipPolicy.isIntern(c)) {
+                    if(!internshipFilter(list))store.recordReadFailure(url,"BOSS实习筛选状态未确认，继续保留硬性条件逐岗核对，未把混合列表当作完整实习推荐");
+                } else if(!bossJobTypeFilter(list,c)) {
+                    store.recordReadFailure(url,"BOSS全职筛选状态未确认，继续保留硬性条件逐岗核对");
+                }
                 int stable = 0;
                 while (!collectionEnded() && scanned < c.getInt("maxScan") && stable < 3) {
                     Locator links = list.locator(".job-card-wrap a[href*='/job_detail/'], .job-card-wrapper a[href*='/job_detail/']");
@@ -507,7 +560,7 @@ public class InternshipRunner {
                             sawNew=true;
                             if(jobWatchdog!=null)jobWatchdog.begin(target);
                             JSONObject summary=cardSummary(links.nth(i),target);
-                            String reason=InternshipPolicy.formalReason(summary);
+                            String reason=InternshipPolicy.preFilterReason(c,summary);
                             if(!reason.isBlank()) {store.exclude(InternshipPolicy.hash(target),summary,reason,roundId);judgmentComplete();continue;}
                             if(store.reuseRejected(InternshipPolicy.hash(target),c,summary))continue;
                             details.add(target);
@@ -528,14 +581,14 @@ public class InternshipRunner {
                             if(jobWatchdog!=null)jobWatchdog.begin(target);
                             JSONObject job=readInlineJob(list,target);
                             if (risk(detail)) return;
-                            String excluded=InternshipPolicy.formalReason(job);
+                            String excluded=InternshipPolicy.preFilterReason(c,job);
                             if(!excluded.isBlank()) {store.exclude(id,job,excluded,roundId);judgmentComplete();continue;}
                             scanned++;
                             JSONObject result;
                             String configHash = InternshipPolicy.fingerprint(c), jdHash = InternshipPolicy.hash(job.toString());
                             boolean same = old != null && !store.completedBeforeToday(old) && old.optString("settingsHash").equals(configHash) && old.optString("jdHash").equals(jdHash);
                             if (imageOnly && !same) continue;
-                            progress="正在判断第 "+scanned+" 个实习候选："+job.optString("title");
+                            progress="正在判断第 "+scanned+" 个"+(InternshipPolicy.isIntern(c)?"实习":"全职")+"候选："+job.optString("title");
                             result = same && !old.getJSONObject("result").optBoolean("pendingModel") && !(old.getJSONObject("result").optString("engine").equals("codex")&&old.getJSONObject("result").optJSONArray("jdEvidence")!=null&&old.getJSONObject("result").getJSONArray("jdEvidence").isEmpty()) ? old.getJSONObject("result") : analyze(c, job);
                             if(collectionEnded())break;
                             JSONObject entry = new JSONObject().put("readAt",clock.instant().toString()).put("job", job).put("result", result).put("status", imageOnly ? "ready_image" : "screened")
@@ -571,10 +624,10 @@ public class InternshipRunner {
         if(isScheduledRun())scheduledRoundId=roundId;
         shixiseng.collect(c,manager.getBossPage(),this::collectionEnded,job->{
             if(collectionEnded())return;String id=InternshipPolicy.hash(job.getString("url"));
-            String formal=InternshipPolicy.formalReason(job);if(!formal.isBlank()){store.exclude(id,job,formal,roundId);judgmentComplete();return;}
+            String formal=InternshipPolicy.preFilterReason(c,job);if(!formal.isBlank()){store.exclude(id,job,formal,roundId);judgmentComplete();return;}
             JSONObject result=analyze(c,job);if(collectionEnded())return;
             store.save(id,new JSONObject().put("readAt",clock.instant().toString()).put("job",job).put("result",result).put("status","screened").put("approved",false)
-                    .put("settingsHash",InternshipPolicy.fingerprint(c)).put("roundId",roundId).put("assessmentSource",result.optString("engine","model")));
+                    .put("settingsHash",InternshipPolicy.fingerprint(c)).put("jdHash",InternshipPolicy.hash(job.toString())).put("roundId",roundId).put("assessmentSource",result.optString("engine","model")));
             if(result.optBoolean("pendingModel")&&modelEnabled&&!(c.optBoolean("directDelivery")&&result.optString("reason").contains("超时"))) {stopped=true;progress="实习僧模型判断失败，未提交简历："+result.optString("reason");}
             judgmentComplete();
             if(c.optBoolean("directDelivery")&&!shouldStop())directDeliver(c,roundId,manager.getBossPage());
@@ -586,9 +639,9 @@ public class InternshipRunner {
         String roundId=beginGuardedRound(c);scheduledRoundId=roundId;
         nativeSites.collect(c,manager.getBossPage(),this::collectionEnded,job->{
             if(collectionEnded())return;String id=InternshipPolicy.hash(job.getString("url"));
-            String formal=InternshipPolicy.formalReason(job);if(!formal.isBlank()){store.exclude(id,job,formal,roundId);judgmentComplete();return;}
+            String formal=InternshipPolicy.preFilterReason(c,job);if(!formal.isBlank()){store.exclude(id,job,formal,roundId);judgmentComplete();return;}
             JSONObject result=analyze(c,job);if(collectionEnded())return;
-            store.save(id,new JSONObject().put("readAt",clock.instant().toString()).put("job",job).put("result",result).put("status","screened").put("approved",false).put("roundId",roundId).put("settingsHash",InternshipPolicy.fingerprint(c)));
+            store.save(id,new JSONObject().put("readAt",clock.instant().toString()).put("job",job).put("result",result).put("status","screened").put("approved",false).put("roundId",roundId).put("settingsHash",InternshipPolicy.fingerprint(c)).put("jdHash",InternshipPolicy.hash(job.toString())));
             if(result.optBoolean("pendingModel")&&modelEnabled&&!(c.optBoolean("directDelivery")&&result.optString("reason").contains("超时"))){stopped=true;progress="模型判断失败，未提交简历："+result.optString("reason");}
             judgmentComplete();
             if(c.optBoolean("directDelivery")&&!shouldStop())directDeliver(c,roundId,manager.getBossPage());
@@ -620,6 +673,11 @@ public class InternshipRunner {
                 store.approve(id);entry=store.get(id);
             }
             if(!InternshipPolicy.deliveryEligible(c,entry)||(!c.getString("mode").equals("auto")&&!entry.optBoolean("approved")))continue;
+            int companyCap=c.optInt("maxCompanyApplicationsPerDay",0);
+            if(companyCap>0&&companyDeliveriesToday(store.records(),job.optString("company"),clock.instant().atZone(InternshipSchedule.ZONE).toLocalDate())>=companyCap) {
+                progress="同公司今日投递已达上限（"+companyCap+" 份），跳过："+job.optString("company")+" · "+job.optString("title");
+                continue;
+            }
             if(job.optString("platform","boss").equals("boss")&&!bossTraffic("send",true))break;
             if(!reserveDelivery(id,entry))continue;
             progress=c.optBoolean("directDelivery")?"条件已确认，直接投递："+job.optString("title"):"按简历匹配度投递：第 "+entry.getInt("matchRank")+" 名，"+result.optInt("matchScore")+"/100 · "+job.optString("title");
@@ -690,13 +748,51 @@ public class InternshipRunner {
         for(String source:sources) {
             p.navigate(source);
             if(risk(p)) throw new IllegalStateException("请先处理登录或安全验证");
-            p.locator(".job-card-wrap, .job-card-wrapper").first().waitFor();internshipFilter(p);
+            p.locator(".job-card-wrap, .job-card-wrapper").first().waitFor();
+            JSONObject currentSettings=store.settings();
+            if(InternshipPolicy.isIntern(currentSettings))internshipFilter(p);else bossJobTypeFilter(p,currentSettings);
             for(int i=0;i<8 && !shouldStop();i++) {
                 if(p.locator("a[href^='"+relative+"']").count()>0)return readInlineJob(p,url);
                 scrollList(p);p.waitForTimeout(500);
             }
         }
         throw new IllegalStateException("当前列表找不到原岗位，请重新采集最新岗位后投递");
+    }
+    static int companyDeliveriesToday(JSONObject records,String company,java.time.LocalDate today) {
+        if(records==null||company==null||company.isBlank()||today==null)return 0;
+        String target=company.trim().toLowerCase(java.util.Locale.ROOT);
+        int count=0;
+        for(String key:records.keySet()) {
+            JSONObject e=records.optJSONObject(key);if(e==null||!InternshipStore.attempted(e)||e.optBoolean("alreadySubmittedOnPlatform"))continue;
+            JSONObject j=e.optJSONObject("job");if(j==null)continue;
+            if(!j.optString("company").trim().toLowerCase(java.util.Locale.ROOT).equals(target))continue;
+            String ts=e.optString("updatedAt",e.optString("readAt"));
+            if(ts.isBlank())continue;
+            try{if(java.time.Instant.parse(ts).atZone(InternshipSchedule.ZONE).toLocalDate().equals(today))count++;}
+            catch(RuntimeException ignored){}
+        }
+        return count;
+    }
+    static boolean bossJobTypeFilter(Page page,JSONObject settings) {
+        if(InternshipPolicy.isIntern(settings))return internshipFilter(page);
+        var fields=page.locator(".condition-filter-select").all().stream().filter(Locator::isVisible)
+                .filter(e->e.locator(".current-select").count()>0&&e.locator(".current-select").first().innerText().matches("(?s).*(求职类型|实习|全职).*" )).toList();
+        if(fields.size()!=1)return true;
+        Locator field=fields.getFirst();String before=field.locator(".current-select").first().innerText();
+        if(before.contains("全职"))return true;
+        try {
+            Locator option=field.locator(".filter-select-dropdown li").filter(new Locator.FilterOptions().setHasText(java.util.regex.Pattern.compile("^\\s*全职\\s*$")));
+            field.hover();
+            try{option.first().waitFor(new Locator.WaitForOptions().setTimeout(600));}
+            catch(PlaywrightException closed){field.locator(".current-select").first().click();option.first().waitFor(new Locator.WaitForOptions().setTimeout(2000));}
+            var visible=option.all().stream().filter(Locator::isVisible).toList();
+            if(visible.size()!=1){page.keyboard().press("Escape");return !before.contains("实习");}
+            visible.getFirst().click(new Locator.ClickOptions().setTimeout(2000));page.waitForTimeout(1200);
+            boolean switched=field.locator(".current-select").first().innerText().contains("全职")
+                    ||option.all().stream().anyMatch(e->"true".equals(e.getAttribute("aria-selected"))
+                    ||String.valueOf(e.getAttribute("class")).matches("(?s).*(selected|active|checked).*"));
+            return switched || !before.contains("实习");
+        }catch(PlaywrightException error){page.keyboard().press("Escape");return !before.contains("实习");}
     }
     static boolean internshipFilter(Page page) {
         var fields=page.locator(".condition-filter-select").all().stream().filter(Locator::isVisible)

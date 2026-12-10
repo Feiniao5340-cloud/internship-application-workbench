@@ -21,7 +21,7 @@ class ParallelModelPoolTest {
             public String classify(String prompt,java.util.function.BooleanSupplier stop){
                 boolean legal=prompt.contains("\"title\":\"仓库作业实习生\"");
                 return new org.json.JSONObject().put("decision",legal?"skip":reject.get()?"review":"apply").put("category",legal?"仓库作业":"库存数据分析")
-                        .put("reason",legal?"装卸搬运执行":"用户研究与PRD匹配").put("confidence",0.98).put("matchScore",legal?0:98)
+                        .put("reason",legal?"装卸搬运执行":"数据清洗与图表匹配").put("confidence",0.98).put("matchScore",legal?0:98)
                         .put("jdEvidence",new org.json.JSONArray().put("jd:0001")).put("resumeEvidence",new org.json.JSONArray().put("resume:0001"))
                         .put("unknowns",new org.json.JSONArray()).put("constraintViolations",new org.json.JSONArray()).toString();
             }

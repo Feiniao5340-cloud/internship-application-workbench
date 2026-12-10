@@ -27,7 +27,7 @@ class RoundDispatcherTest {
         public void start(JSONObject job){if(failStart)throw new IllegalStateException("该平台登录失效");busy=true;starts.add(new JSONObject(job.toString()));}
         public void stop(){busy=false;}public JSONObject outcome(JSONObject job){return new JSONObject().put("failed",failOutcome);}
     }
-    @BeforeEach void setup(){repo=new ParallelRepository(directory.resolve("s.db"));workers=new LinkedHashMap<>();Map<String,RoundDispatcher.Worker> generic=new LinkedHashMap<>();for(String p:Platforms.IDS){Fake w=new Fake();workers.put(p,w);generic.put(p,w);}dispatcher=new RoundDispatcher(repo,generic,p->true);time("2026-10-20T07:00:00");dispatcher.setEnabled(true);}
+    @BeforeEach void setup(){repo=new ParallelRepository(directory.resolve("s.db"));repo.document("_global","schedule_config",ScheduleRule.defaults().put("frequencyMode","interval").put("intervalMinutes",30));workers=new LinkedHashMap<>();Map<String,RoundDispatcher.Worker> generic=new LinkedHashMap<>();for(String p:Platforms.IDS){Fake w=new Fake();workers.put(p,w);generic.put(p,w);}dispatcher=new RoundDispatcher(repo,generic,p->true);time("2026-10-20T07:00:00");dispatcher.setEnabled(true);}
     void time(String value){dispatcher.clock=Clock.fixed(LocalDateTime.parse(value).atZone(RoundDispatcher.ZONE).toInstant(),ZoneOffset.UTC);}
     @Test void retriesEveryTenMinutesAndReportsOnlyAfterFiveFailuresThenRecovers() {
         dispatcher=new RoundDispatcher(repo,new LinkedHashMap<>(workers),p->p.equals("boss"));time("2026-10-20T07:00:00");dispatcher.setEnabled(true);
@@ -137,7 +137,7 @@ class RoundDispatcherTest {
     void orphan(String platform,int failures) {
         JSONObject s=dispatcher.state();s.getJSONObject("recoveries").put(platform,new JSONObject().put("root","old-root").put("failedRetries",failures)
                 .put("notified",failures>=5).put("nextAt","2026-10-19T06:00:00Z"));
-        s.getJSONArray("scheduledSlots").put("2026-10-20T07:00|"+platform);repo.document("_global","dispatch",s);
+        s.getJSONArray("scheduledSlots").put("2026-10-20T07:00|"+platform+"|interval-30");repo.document("_global","dispatch",s);
     }
     @Test void orphanRecoveryCannotSuppressEnabledHealthyPlatformAfterRestart() {
         dispatcher=new RoundDispatcher(repo,new LinkedHashMap<>(workers),p->p.equals("zhilian"));time("2026-10-20T07:00:00");orphan("zhilian",0);
@@ -151,7 +151,7 @@ class RoundDispatcherTest {
     }
     @Test void orphanRepairDoesNotDuplicateAnAlreadyQueuedNormalSlot() {
         dispatcher=new RoundDispatcher(repo,new LinkedHashMap<>(workers),p->p.equals("zhilian"));time("2026-10-20T07:00:00");orphan("zhilian",0);
-        var s=dispatcher.state();s.getJSONArray("pending").put(new JSONObject().put("id","2026-10-20T07:00|zhilian").put("platform","zhilian").put("source","recommend")
+        var s=dispatcher.state();s.getJSONArray("pending").put(new JSONObject().put("id","2026-10-20T07:00|zhilian|interval-30").put("platform","zhilian").put("source","recommend")
                 .put("deadline","2026-10-19T23:30:00Z").put("triggeredAt","2026-10-19T23:00:00Z"));repo.document("_global","dispatch",s);
         dispatcher.tick();workers.get("zhilian").busy=false;dispatcher.tick();assertEquals(1,workers.get("zhilian").starts.size());assertTrue(dispatcher.state().getJSONArray("pending").isEmpty());
     }
@@ -162,6 +162,7 @@ class RoundDispatcherTest {
         workers.get("zhilian").blocked="";orphan("zhilian",0);time("2026-10-20T17:00:00");dispatcher.tick();assertTrue(workers.get("zhilian").starts.isEmpty());
     }
     @Test void continuousWorkersAreIndependentAndBossTakesCooldownWithoutDelayingOtherPlatforms() {
+        repo.document("_global","schedule_config",ScheduleRule.defaults().put("frequencyMode","continuous"));
         dispatcher=new RoundDispatcher(repo,new LinkedHashMap<>(workers),Platforms::available);time("2026-11-01T07:00:00");dispatcher.tick();
         workers.get("boss").busy=false;workers.get("zhilian").busy=false;time("2026-11-01T07:03:00");dispatcher.tick();
         assertEquals(1,workers.get("boss").starts.size());assertEquals("search",workers.get("zhilian").starts.getLast().getString("source"));
@@ -171,6 +172,7 @@ class RoundDispatcherTest {
         dispatcher.tick();assertEquals(2,workers.get("boss").starts.size());
     }
     @Test void sharedTargetDoesNotDividePlatformsAndStopsOnlyAboveTwoHundred() {
+        repo.document("_global","schedule_config",ScheduleRule.defaults().put("frequencyMode","continuous"));
         dispatcher=new RoundDispatcher(repo,new LinkedHashMap<>(workers),Platforms::available);time("2026-11-01T07:00:00");
         for(int i=0;i<200;i++){repo.claim("boss","default","target-"+i,"2026-11-01");repo.finishClaim("boss","default","target-"+i,"2026-11-01","complete");}
         dispatcher.tick();assertEquals(3,dispatcher.state().getJSONObject("active").length());
@@ -182,6 +184,7 @@ class RoundDispatcherTest {
         assertEquals("recommend",workers.get("boss").starts.getLast().getString("source"));
     }
     @Test void continuousModeRetainsTechnicalRetryAndProtectedPauseRules() {
+        repo.document("_global","schedule_config",ScheduleRule.defaults().put("frequencyMode","continuous"));
         dispatcher=new RoundDispatcher(repo,new LinkedHashMap<>(workers),Platforms::available);time("2026-11-01T07:00:00");dispatcher.tick();
         Fake w=workers.get("boss");w.busy=false;w.failOutcome=true;w.blocked="模型网络错误";time("2026-11-01T07:01:00");dispatcher.tick();
         assertEquals(1,w.starts.size());assertTrue(dispatcher.state().getJSONObject("recoveries").has("boss"));
@@ -191,6 +194,7 @@ class RoundDispatcherTest {
     }
 
     @Test void continuousRestartPreservesAlternationWithoutLaunchingDuplicateWorkers() {
+        repo.document("_global","schedule_config",ScheduleRule.defaults().put("frequencyMode","continuous"));
         dispatcher=new RoundDispatcher(repo,new LinkedHashMap<>(workers),Platforms::available);time("2026-11-01T07:00:00");dispatcher.tick();
         workers.get("zhilian").busy=false;dispatcher.tick();assertEquals("search",workers.get("zhilian").starts.getLast().getString("source"));
         dispatcher=new RoundDispatcher(repo,new LinkedHashMap<>(workers),Platforms::available);time("2026-11-01T07:05:00");dispatcher.tick();assertEquals(2,workers.get("zhilian").starts.size());

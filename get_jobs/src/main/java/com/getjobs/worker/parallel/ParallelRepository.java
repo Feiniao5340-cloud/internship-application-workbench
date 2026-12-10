@@ -12,6 +12,8 @@ import java.util.*;
 public class ParallelRepository {
     private final String url;
     private String countDay="";private int countTotal;private long countAt;
+    private volatile String cachedScheduleConfigJson;
+    private final Map<String,String> lastCandidateJson=new HashMap<>();
     private volatile java.util.function.Consumer<JSONObject> notification=e->{};
     public void onEvent(java.util.function.Consumer<JSONObject> consumer){notification=Objects.requireNonNull(consumer);}
     public ParallelRepository() {this(Path.of("data","parallel","workbench.db"));}
@@ -30,12 +32,20 @@ public class ParallelRepository {
     }
     private Connection open() throws SQLException {Connection c=DriverManager.getConnection(url);try(Statement s=c.createStatement()){s.execute("PRAGMA busy_timeout=5000");}return c;}
     public synchronized JSONObject document(String platform,String name) {
+        if("_global".equals(platform)&&"schedule_config".equals(name)&&cachedScheduleConfigJson!=null) {
+            return new JSONObject(cachedScheduleConfigJson);
+        }
         try(Connection c=open();PreparedStatement p=c.prepareStatement("SELECT body FROM documents WHERE platform=? AND name=?")) {
-            p.setString(1,platform);p.setString(2,name);try(ResultSet r=p.executeQuery()){return r.next()?new JSONObject(r.getString(1)):new JSONObject();}
+            p.setString(1,platform);p.setString(2,name);try(ResultSet r=p.executeQuery()){
+                String raw=r.next()?r.getString(1):"{}";
+                if("_global".equals(platform)&&"schedule_config".equals(name))cachedScheduleConfigJson=raw;
+                return new JSONObject(raw);
+            }
         }catch(SQLException e){throw new IllegalStateException("并行状态读取失败",e);}
     }
     public synchronized void document(String platform,String name,JSONObject body) {
         if(name.equals("records.json")||name.equals("round.json"))countAt=0;
+        if("_global".equals(platform)&&"schedule_config".equals(name))cachedScheduleConfigJson=body.toString();
         try(Connection c=open()) {
             c.setAutoCommit(false);
             try {
@@ -49,12 +59,19 @@ public class ParallelRepository {
                     }
                 }
                 if(name.equals("records.json"))try(PreparedStatement p=c.prepareStatement("INSERT INTO candidates(round_id,platform,job_id,body) VALUES(?,?,?,?) ON CONFLICT(round_id,platform,job_id) DO UPDATE SET body=excluded.body")) {
-                    for(String id:body.keySet()) {JSONObject entry=body.getJSONObject(id);if(entry.optString("roundId").isBlank())continue;
-                        p.setString(1,entry.getString("roundId"));p.setString(2,platform);p.setString(3,id);p.setString(4,entry.toString());p.addBatch();}
-                    p.executeBatch();
+                    boolean any=false;
+                    for(String id:body.keySet()) {JSONObject entry=body.getJSONObject(id);String rid=entry.optString("roundId");if(rid.isBlank())continue;
+                        String serialized=entry.toString(),cacheKey=platform+"|"+rid+"|"+id;
+                        if(serialized.equals(lastCandidateJson.get(cacheKey)))continue;
+                        p.setString(1,rid);p.setString(2,platform);p.setString(3,id);p.setString(4,serialized);p.addBatch();
+                        lastCandidateJson.put(cacheKey,serialized);any=true;}
+                    if(any)p.executeBatch();
                 }
                 c.commit();
-            }catch(Exception e){c.rollback();throw e;}
+            }catch(Exception e){
+                if(name.equals("records.json"))lastCandidateJson.clear();
+                c.rollback();throw e;
+            }
         }catch(Exception e){throw new IllegalStateException("并行状态保存失败，停止发送",e);}
     }
     public synchronized JSONArray rounds(String platform) {

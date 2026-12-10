@@ -10,13 +10,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class InternshipFlowTest {
     @TempDir Path directory;
-    JSONObject profile() { return InternshipPolicy.defaults().put("confirmed",true).put("resumeText","参与库存分析工具需求分析并编写PRD。")
-            .put("targetDirections","库存数据分析实习").put("excludedDirections","装卸搬运执行"); }
-    JSONObject job() { return new JSONObject().put("title","库存数据分析实习生").put("company","测试公司")
-            .put("city","示例甲城").put("salary","120-240元/天").put("jd","负责库存分析工具需求分析，编写PRD。服务仓储团队。实习生。 "); }
-    JSONObject answer(String decision) { return new JSONObject().put("decision",decision).put("category","库存数据分析")
+    JSONObject profile() { return InternshipPolicy.defaults().put("confirmed",true).put("resumeText","参与法律产品需求分析并编写PRD。")
+            .put("targetDirections","法律科技产品实习").put("excludedDirections","纯法务执行"); }
+    JSONObject job() { return new JSONObject().put("title","法律科技产品实习生").put("company","测试公司")
+            .put("city","北京").put("salary","200-300元/天").put("jd","负责法律检索产品需求分析，编写PRD。服务法务团队。实习生。 "); }
+    JSONObject answer(String decision) { return new JSONObject().put("decision",decision).put("category","法律科技产品")
             .put("confidence",0.95).put("matchScore",85).put("reason","职责为产品需求分析，与简历事实匹配")
-            .put("jdEvidence",new JSONArray().put("需求分析")).put("resumeEvidence",new JSONArray().put("编写PRD"))
+            .put("jdEvidence",new JSONArray().put("产品需求分析")).put("resumeEvidence",new JSONArray().put("编写PRD"))
             .put("unknowns",new JSONArray()).put("constraintViolations",new JSONArray()); }
     @Test void internshipAndLegalWordsDoNotBecomeAutomaticExclusions() {
         assertEquals("apply",InternshipPolicy.evaluate(profile(),job(),answer("apply").toString()).getString("decision"));
@@ -29,7 +29,7 @@ class InternshipFlowTest {
         assertEquals("review",InternshipPolicy.evaluate(profile(),job(),answer("review").toString()).getString("decision"));
     }
     @Test void excludedEnglishWorkingLanguageCannotBeAutoConfirmedEvenWhenModelReviewsOrApplies() {
-        var c=profile().put("excludedDirections","不接受必须以英文作为工作语言的职位；");
+        var c=profile().put("excludedDirections","排除要求英语作为工作语言的岗位；");
         var j=job().put("jd",job().getString("jd")+"\n6. 英语可以作为工作语言，能够阅读海外产品资料及用户反馈。");
         assertEquals("skip",InternshipPolicy.evaluate(c,j,answer("review").toString()).getString("decision"));
         assertFalse(InternshipPolicy.deliveryEligible(c,new JSONObject().put("job",j).put("result",answer("apply"))));
@@ -45,12 +45,12 @@ class InternshipFlowTest {
                 .put("settingsHash",InternshipPolicy.fingerprint(c));
     }
     @Test void scheduledAuthorizationIsTruthfulAndStillCannotOverrideHardExclusions() {
-        var store=new InternshipStore(directory);var c=profile().put("minDailySalary",120);store.saveSettings(c);
+        var store=new InternshipStore(directory);var c=profile().put("minDailySalary",200);store.saveSettings(c);
         store.save("scheduled",reviewEntry(c,job()));
         store.confirmReview("scheduled","用户预先授权定时投递，未逐条人工审核","scheduled-user-authorization");
         store.approve("scheduled");assertTrue(InternshipPolicy.deliveryEligible(c,store.get("scheduled")));
         assertEquals("scheduled-user-authorization",store.get("scheduled").getJSONObject("humanReview").getString("origin"));
-        store.save("low",reviewEntry(c,job().put("salary","90-120元/天")));
+        store.save("low",reviewEntry(c,job().put("salary","150-200元/天")));
         assertThrows(IllegalArgumentException.class,()->store.confirmReview("low","预先授权","scheduled-user-authorization"));
     }
     @Test void humanCanConfirmReviewWithoutChangingModelDecision() {
@@ -64,12 +64,12 @@ class InternshipFlowTest {
         assertTrue(InternshipPolicy.deliveryEligible(c,saved));
     }
     @Test void humanReviewNeverOverridesHardSalaryOrCityRules() {
-        var store=new InternshipStore(directory);var c=profile().put("minDailySalary",120).put("cities",new JSONArray().put("示例甲城"));store.saveSettings(c);
-        for(String salary:List.of("90-120元/天","110-180元/天","10-15K","面议")) {
+        var store=new InternshipStore(directory);var c=profile().put("minDailySalary",200).put("cities",new JSONArray().put("北京"));store.saveSettings(c);
+        for(String salary:List.of("150-200元/天","180-250元/天","10-15K","面议")) {
             store.save("r",reviewEntry(c,job().put("salary",salary)));
             assertThrows(IllegalArgumentException.class,()->store.confirmReview("r","本人确认"),salary);
         }
-        store.save("r",reviewEntry(c,job().put("city","示例乙城")));
+        store.save("r",reviewEntry(c,job().put("city","上海")));
         assertThrows(IllegalArgumentException.class,()->store.confirmReview("r","本人确认"));
     }
     @Test void changedJobOrProfileInvalidatesHumanConfirmation() {
@@ -97,7 +97,7 @@ class InternshipFlowTest {
     @Test void violatingRequirementsCannotSend() { assertEquals("review",InternshipPolicy.evaluate(profile(),job(),answer("apply").put("constraintViolations",new JSONArray().put("出勤不符")).toString()).getString("decision")); }
     @Test void lowConfidenceCannotSend() { assertEquals("review",InternshipPolicy.evaluate(profile(),job(),answer("apply").put("confidence",0.6).toString()).getString("decision")); }
     @Test void cityMismatchSkipsAndUnknownCityReviews() {
-        var c=profile().put("cities",new JSONArray().put("示例乙城"));
+        var c=profile().put("cities",new JSONArray().put("上海"));
         assertEquals("skip",InternshipPolicy.evaluate(c,job(),answer("apply").toString()).getString("decision"));
         assertEquals("review",InternshipPolicy.evaluate(c,job().put("city",""),answer("apply").toString()).getString("decision"));
     }
@@ -214,20 +214,20 @@ class InternshipFlowTest {
         assertEquals("skip",InternshipPolicy.evaluate(profile(),job().put("salary","面议"),answer("apply").toString()).getString("decision"));
     }
     @Test void dailyMinimumCannotBeOverriddenByModel() {
-        var c=profile().put("minDailySalary",120);
-        assertEquals("skip",InternshipPolicy.evaluate(c,job().put("salary","80-100元/天"),answer("apply").toString()).getString("decision"));
-        for(String salary:java.util.List.of("90-120元/天","110-180元/天","90到120元/天","90～120元/天","119.99-180元/天"))
+        var c=profile().put("minDailySalary",200);
+        assertEquals("skip",InternshipPolicy.evaluate(c,job().put("salary","130-170元/天"),answer("apply").toString()).getString("decision"));
+        for(String salary:java.util.List.of("150-200元/天","180-250元/天","150到200元/天","150～200元/天","199.99-250元/天"))
             assertEquals("skip",InternshipPolicy.evaluate(c,job().put("salary",salary),answer("apply").toString()).getString("decision"),salary);
-        assertEquals("apply",InternshipPolicy.evaluate(c,job().put("salary","120-240元/天"),answer("apply").toString()).getString("decision"));
-        assertEquals("apply",InternshipPolicy.evaluate(c,job().put("salary","120元/天"),answer("apply").toString()).getString("decision"));
+        assertEquals("apply",InternshipPolicy.evaluate(c,job().put("salary","200-300元/天"),answer("apply").toString()).getString("decision"));
+        assertEquals("apply",InternshipPolicy.evaluate(c,job().put("salary","200元/天"),answer("apply").toString()).getString("decision"));
         assertNotEquals(InternshipPolicy.fingerprint(c),InternshipPolicy.fingerprint(profile()));
     }
     @Test void deliveryRejectsChangedJobIdentityAndRequirements() {
-        var a=job().put("recruiter","招聘员甲");var b=new JSONObject(a.toString());
+        var a=job().put("recruiter","张HR");var b=new JSONObject(a.toString());
         assertTrue(InternshipRunner.sameDescription(a,b.put("jd",a.getString("jd")+"\n")));
-        assertFalse(InternshipRunner.sameDescription(a,b.put("recruiter","招聘员乙")));
-        assertFalse(InternshipRunner.sameDescription(a,new JSONObject(a.toString()).put("jd","职责已改为货物搬运")));
-        assertFalse(InternshipRunner.sameDescription(a,new JSONObject(a.toString()).put("salary","60-90元/天")));
+        assertFalse(InternshipRunner.sameDescription(a,b.put("recruiter","李HR")));
+        assertFalse(InternshipRunner.sameDescription(a,new JSONObject(a.toString()).put("jd","职责已改为合同审核")));
+        assertFalse(InternshipRunner.sameDescription(a,new JSONObject(a.toString()).put("salary","100-150元/天")));
     }
     @Test void singleDeliveryNeedsEnabledSendingAndCurrentApproval() {
         var store=new InternshipStore(directory);store.saveSettings(profile());

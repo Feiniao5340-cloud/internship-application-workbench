@@ -137,14 +137,14 @@ public class InternshipController {
         JSONObject c=InternshipPolicy.defaults().put("confirmed",true).put("resumeText","参与库存分析工具的用户研究，整理需求并编写PRD。")
                 .put("targetDirections","库存数据分析实习").put("excludedDirections","装卸搬运、装卸作业");
         String jd=switch(scenario) {
-            case "analysis" -> "负责库存分析工具的用户研究、需求分析和PRD编写。招募产品实习生。";
+            case "analysis", "legaltech" -> "负责库存分析工具的用户研究、需求分析和PRD编写。招募产品实习生。";
             case "legal" -> "负责仓库装卸搬运、货物盘点和入库登记。招募仓库作业实习生。";
             case "mixed" -> "参与库存统计工具的需求整理，同时支持日常货物搬运；职责比例未说明。";
             default -> throw new IllegalArgumentException("演示场景无效");
         };
-        String decision=scenario.equals("analysis")?"apply":scenario.equals("legal")?"skip":"review";
+        String decision=(scenario.equals("analysis")||scenario.equals("legaltech"))?"apply":scenario.equals("legal")?"skip":"review";
         JSONObject job=new JSONObject().put("title","虚构演示实习岗位").put("company","虚构演示公司").put("jd",jd).put("salary","300元/天");
-        JSONObject model=new JSONObject().put("decision",decision).put("category",scenario.equals("analysis")?"库存数据分析":"搬运或混合职责")
+        JSONObject model=new JSONObject().put("decision",decision).put("category",(scenario.equals("analysis")||scenario.equals("legaltech"))?"库存数据分析":"搬运或混合职责")
                 .put("confidence",0.95).put("matchScore",decision.equals("skip")?10:decision.equals("review")?55:90).put("reason","模拟模型响应，用于验证规则与投递流程；不证明模型真实识别准确率")
                 .put("jdEvidence",new JSONArray().put(jd)).put("resumeEvidence",new JSONArray().put("用户研究"))
                 .put("unknowns",new JSONArray()).put("constraintViolations",new JSONArray());

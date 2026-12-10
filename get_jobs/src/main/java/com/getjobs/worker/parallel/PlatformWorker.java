@@ -28,13 +28,15 @@ public class PlatformWorker implements RoundDispatcher.Worker {
         nativeSites=id.equals("job51")?new InternshipYingjiesheng(store,this::config):new InternshipNativeSites(store,id,this::config);
         runner=base.isolated(store,browser,model,live,sending,modeling,nativeSites,new InternshipRunner.DeliveryGate(){
             public boolean dailyTargetExceeded(){return ContinuousDeliveryPolicy.exceeded(repository,today());}
+            public int dailyTarget(){return ContinuousDeliveryPolicy.target(repository);}
+            public LocalTime scheduleEndTime(){return ScheduleRule.endTime(ScheduleRule.load(repository));}
             public boolean claim(String job,JSONObject entry){String day=today();if(dailyTargetExceeded())return false;if(!repository.claim(id,"default",job,day))return false;automaticClaimDays.put(job,day);return true;}
             public void finish(String job,JSONObject entry){String day=automaticClaimDays.remove(job);if(day!=null)repository.finishClaim(id,"default",job,day,entry==null?"native_attempted":entry.optString("status","screened"));}
         });
     }
     private static String today(){return LocalDate.now(RoundDispatcher.ZONE).toString();}
     public JSONObject config(){return repository.document(id,"config");}
-    boolean backgroundBrowser(){return Platforms.available(id)&&config().optString("browserMode","background").equals("background");}
+    boolean backgroundBrowser(){return Platforms.available(id)&&config().optString("browserMode","headless").equals("background");}
     private void prepareAutomaticBrowser(){boolean background=backgroundBrowser();browser.setHeadlessMode(!background);browser.setBackgroundMode(background);}
     public boolean protectedAccount(){return protect&&Platforms.protectedAccount(id);}
     public JSONObject effective() {
@@ -54,6 +56,8 @@ public class PlatformWorker implements RoundDispatcher.Worker {
     }
     @Override public String blocked(String day) {
         if(manualBrowser)return "浏览器正在人工处理；处理完成后请点击返回后台运行";
+        if(id.equals("shixiseng")&&!InternshipPolicy.isIntern(profile.get()))
+            return "当前为"+InternshipPolicy.jobTypeLabel(InternshipPolicy.jobType(profile.get()))+"模式，实习僧仅支持实习岗位，已自动暂停";
         JSONObject config=config();if(day.equals(config.optString("holdDate")))return config.optString("holdReason");
         JSONObject state=store.scheduleState().getJSONObject("platforms").getJSONObject(id);
         if(day.equals(state.optString("quotaDate")))return "该平台今日已达到上限";
@@ -71,6 +75,25 @@ public class PlatformWorker implements RoundDispatcher.Worker {
         }
         store.updateSchedule(s->s.put("day",today()).put("active",new JSONObject(job.toString())));
         runner.startConfiguredRound(c,job.getString("id"),Instant.parse(job.getString("deadline")));
+    }
+    public void startBenchmark(String source) {
+        if(running()||manualBrowser||!live||!sending||protectedAccount()||!blocked(today()).isBlank())throw new IllegalStateException("平台尚未就绪，未开始测试");
+        prepareAutomaticBrowser();
+        long already=store.records().toMap().values().stream().map(v->new JSONObject((Map<?,?>)v)).filter(e->completedToday(e)&&e.optString("status").equals("complete")&&!e.optBoolean("alreadySubmittedOnPlatform")).count();
+        JSONObject c=effective().put("source",source).put("oneOffBenchmark",true).put("maxScan",500).put("maxSend",(int)Math.max(1,30-already));
+        if(already>=30)c.put("mode","scan");
+        if(!effective().optString("mode").equals("auto"))throw new IllegalStateException("平台未开启自动投递");
+        store.saveSettings(c);
+        String slot=java.time.Instant.now()+"|"+id+"|benchmark";
+        java.time.Instant deadline=java.time.Instant.now().plusSeconds(6*3600);
+        var ruleStart=ScheduleRule.startTime(ScheduleRule.load(repository));
+        var cutoffTime=ruleStart.isAfter(LocalTime.of(0,20))?ruleStart.minusMinutes(20):ruleStart;
+        var nowDt=java.time.ZonedDateTime.now(RoundDispatcher.ZONE);
+        var morning=(nowDt.toLocalTime().isBefore(cutoffTime)?nowDt:nowDt.plusDays(1)).with(cutoffTime).withSecond(0).withNano(0).toInstant();
+        if(deadline.isAfter(morning))deadline=morning;
+        final String deadlineText=deadline.toString();
+        store.updateSchedule(s->s.put("day",today()).put("active",new JSONObject().put("id",slot).put("source",source).put("deadline",deadlineText)));
+        runner.startBenchmark(c,slot,deadline);
     }
     @Override public JSONObject recoverySeed(){return new JSONObject().put("source",store.settings().optString("source","search"))
             .put("outcome",new JSONObject().put("summary",store.roundSummary()));}
@@ -93,9 +116,10 @@ public class PlatformWorker implements RoundDispatcher.Worker {
         store.updateSchedule(s->{JSONObject target=s.getJSONObject("platforms").getJSONObject(id);target.remove("holdDate");target.remove("holdReason");});
     }
     @Override public void stop(){runner.stop();}
+    @Override public void stopGraceful(){runner.stopWithoutHold();}
     @Override public JSONObject outcome(JSONObject job) {
         JSONObject result=new JSONObject().put("message",runner.status().get("progress")).put("summary",store.roundSummary());
-        for(Object item:store.scheduleState().getJSONArray("completed")) {JSONObject completed=(JSONObject)item;if(completed.optString("id").equals(job.getString("id")))result.put("failed",completed.optString("status").equals("paused")&&!completed.optString("message").contains("时段已结束")&&!completed.optString("message").contains("今日有效投递已超过200份")).put("message",completed.optString("message",result.optString("message")));}
+        for(Object item:store.scheduleState().getJSONArray("completed")) {JSONObject completed=(JSONObject)item;if(completed.optString("id").equals(job.getString("id")))result.put("failed",completed.optString("status").equals("paused")&&!completed.optString("message").contains("时段已结束")&&!completed.optString("message").contains("停止新增发送")).put("message",completed.optString("message",result.optString("message")));}
         String message=result.optString("message");
         if(id.equals("boss")&&BossTrafficPolicy.restricted("",message)){JSONObject c=config();c.put("enabled",false);repository.document(id,"config",c);}
         if(result.optBoolean("failed")&&!manualBrowser&&InternshipJobWatchdog.attentionRequired(message))showFaultBrowser();
@@ -118,8 +142,8 @@ public class PlatformWorker implements RoundDispatcher.Worker {
         try {
         if(!live)throw new IllegalStateException("开发浏览器未开启");
         if(protectedAccount())throw new IllegalStateException("生产账号保护，不能在开发版登录旧版账号");
-        if(visible){browser.setBackgroundMode(false);browser.setHeadlessMode(false);}else prepareAutomaticBrowser();manualBrowser=visible;
-        browser.ensureReady();if(visible){browser.callOnPlaywright(()->{browser.getBossPage().bringToFront();return null;});return Map.of("loggedIn",session.getOrDefault("loggedIn",false),"message","已显示专用浏览器，请手动处理；未刷新页面或检查登录");}session=browser.callOnPlaywright(()->id.equals("shixiseng")?runner.checkShixisengSession():id.equals("boss")?browser.checkAndSaveBossSession():nativeSites.checkSession(browser.getBossPage()));return session;}
+        if(visible){browser.setBackgroundMode(false);browser.setHeadlessMode(false);}else prepareAutomaticBrowser();
+        browser.ensureReady();manualBrowser=visible;if(visible){browser.callOnPlaywright(()->{browser.getBossPage().bringToFront();return null;});return Map.of("loggedIn",session.getOrDefault("loggedIn",false),"message","已显示专用浏览器，请手动处理；未刷新页面或检查登录");}session=browser.callOnPlaywright(()->id.equals("shixiseng")?runner.checkShixisengSession():id.equals("boss")?browser.checkAndSaveBossSession():nativeSites.checkSession(browser.getBossPage()));return session;}
         finally{controlBusy.set(false);}
     }
     public Object reservedDiagnostic(String url) {
@@ -130,7 +154,7 @@ public class PlatformWorker implements RoundDispatcher.Worker {
         finally{controlBusy.set(false);}
     }
     public synchronized void manualSend(String job,boolean acceptance) {
-        if(ContinuousDeliveryPolicy.exceeded(repository,today()))throw new IllegalStateException("三平台今日有效投递已超过200份，停止新增发送");
+        if(ContinuousDeliveryPolicy.exceeded(repository,today()))throw new IllegalStateException("今日有效投递已超过"+ContinuousDeliveryPolicy.target(repository)+"份，停止新增发送");
         if(running())throw new IllegalStateException("该平台正在运行");
         if(manualBrowser)throw new IllegalStateException("请先返回无界面运行");
         prepareAutomaticBrowser();
@@ -142,7 +166,19 @@ public class PlatformWorker implements RoundDispatcher.Worker {
         if(entry.getJSONObject("result").optBoolean("pendingModel"))throw new IllegalStateException("模型判断未完成，不能自动确认");
         if(entry.getJSONObject("result").optString("decision").equals("review"))store.confirmReview(job,"按用户授权确认此岗位并进行独立新版投递验收","scheduled-user-authorization");
         store.approve(job);String day=today();if(!repository.claim(id,"default",job,day))throw new IllegalStateException("该岗位当日已有投递或尚未确认的发送");
-        manualClaims.put(job,day);try{runner.deliver(job);}catch(Exception e){finishManualClaims();throw e;}
+        manualClaims.put(job,day);
+        try{runner.deliver(job);}
+        catch(Exception e){
+            JSONObject latest=store.get(job);
+            String st=latest==null?"screened":latest.optString("status","screened");
+            if(!InternshipStore.attempted(latest)&&"screened".equals(st)){
+                manualClaims.remove(job);
+                repository.finishClaim(id,"default",job,day,"screened");
+            }else{
+                finishManualClaims();
+            }
+            throw e;
+        }
     }
     public Object verifyReservedReceipt(String job,String url) {
         if(!controlBusy.get())throw new IllegalStateException("未取得平台控制名额");

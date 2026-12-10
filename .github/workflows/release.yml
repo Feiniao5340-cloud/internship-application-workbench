@@ -1,0 +1,141 @@
+name: Build Portable Releases (Windows & macOS)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version label (e.g. 2.3.0)'
+        required: false
+        default: '2.3.0'
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x64
+            ext: zip
+          - os: macos-14
+            platform: macos-arm64
+            ext: tar.gz
+          - os: macos-15-intel
+            platform: macos-x64
+            ext: tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          else
+            VER="${{ inputs.version || '2.3.0' }}"
+          fi
+          echo "value=${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Audit repository and run Python unit tests
+        shell: bash
+        run: |
+          PY=python3
+          if ! command -v python3 >/dev/null 2>&1 || ! python3 --version >/dev/null 2>&1; then
+            PY=python
+          fi
+          "$PY" tools/audit_release.py .
+          "$PY" -m unittest discover -s scripts -p "test_*.py" -v
+
+      - name: Run unit tests, build bootJar, and install Patchright driver (Windows)
+        if: runner.os == 'Windows'
+        working-directory: get_jobs
+        shell: pwsh
+        run: |
+          .\gradlew.bat test bootJar installPatchrightDriver -PappVersion=${{ steps.ver.outputs.value }} -x buildFrontend --no-daemon
+
+      - name: Run unit tests, build bootJar, and install Patchright driver (macOS)
+        if: runner.os == 'macOS'
+        working-directory: get_jobs
+        shell: bash
+        run: |
+          chmod +x ./gradlew
+          ./gradlew test bootJar installPatchrightDriver -PappVersion=${{ steps.ver.outputs.value }} -x buildFrontend --no-daemon
+
+      - name: Assemble portable package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $nodePath = (Get-Command node.exe).Source
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          python tools/build_portable.py `
+            --java-home "$env:JAVA_HOME" `
+            --node "$nodePath" `
+            --driver "get_jobs/build/patchright-driver" `
+            --platform "${{ matrix.platform }}" `
+            --version "${{ steps.ver.outputs.value }}" `
+            --output "dist/JobWorkbench-${{ steps.ver.outputs.value }}-${{ matrix.platform }}"
+
+      - name: Assemble portable package (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          NODE_PATH="$(command -v node)"
+          mkdir -p dist
+          python3 tools/build_portable.py \
+            --java-home "$JAVA_HOME" \
+            --node "$NODE_PATH" \
+            --driver "get_jobs/build/patchright-driver" \
+            --platform "${{ matrix.platform }}" \
+            --version "${{ steps.ver.outputs.value }}" \
+            --output "dist/JobWorkbench-${{ steps.ver.outputs.value }}-${{ matrix.platform }}"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-${{ matrix.platform }}
+          path: |
+            dist/JobWorkbench-*.${{ matrix.ext }}
+            dist/JobWorkbench-*.${{ matrix.ext }}.sha256
+
+  publish:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create Draft GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: release-assets/*

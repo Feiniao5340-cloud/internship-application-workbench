@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class InternshipBrowserTest {
     @TempDir Path directory;
     Playwright playwright; Browser browser; Page page; Boss helper; InternshipRunner runner;
-    JSONObject job=new JSONObject().put("title","库存分析实习生").put("company","测试公司").put("recruiter","测试HR").put("url","about:blank");
+    JSONObject job=new JSONObject().put("title","产品实习生").put("company","测试公司").put("recruiter","测试HR").put("url","about:blank");
     @BeforeEach @SuppressWarnings("unchecked") void setup() {
         String executable=System.getProperty("internship.test-browser");
         Assumptions.assumeTrue(executable!=null && Files.isRegularFile(Path.of(executable)),"Pass a local browser executable for fixture tests");
@@ -25,9 +25,9 @@ class InternshipBrowserTest {
         helper=mock(Boss.class);var provider=mock(ObjectProvider.class);when(provider.getObject()).thenReturn(helper);
         runner=new InternshipRunner(new InternshipStore(directory),mock(AiService.class),null,provider,mock(BossResumeImageService.class),null);
         page.setContent("""
-            <h1>库存分析实习生</h1><div class='job-name'><h1>库存分析实习生</h1></div>
+            <h1>产品实习生</h1><div class='job-name'><h1>产品实习生</h1></div>
             <a class='btn-startchat' href='#' onclick='document.querySelector("#chat").hidden=false;return false'>立即沟通</a>
-            <div id='chat' hidden><div class='chat-header'>测试HR 测试公司 库存分析实习生</div>
+            <div id='chat' hidden><div class='chat-header'>测试HR 测试公司 产品实习生</div>
             <div id='chat-input' class='chat-input' contenteditable='true'></div>
             <div class='chat-message'><ul class='im-list'></ul></div>
             <button class='btn-send' onclick='sendText()'>发送</button></div>
@@ -43,7 +43,7 @@ class InternshipBrowserTest {
         when(helper.sendImageResume(eq(page),any())).thenAnswer(call->{
             assertTrue(((java.util.function.BooleanSupplier)call.getArgument(1)).getAsBoolean());return true;});
         assertTrue(port.sendAndConfirmImage());
-        page.locator(".chat-header").evaluate("el=>el.textContent='另一个HR 测试公司 库存分析实习生'");
+        page.locator(".chat-header").evaluate("el=>el.textContent='另一个HR 测试公司 产品实习生'");
         assertFalse(port.targetMatches());assertFalse(port.sendAndConfirmImage());verify(helper,times(1)).sendImageResume(eq(page),any());
     }
     @Test void oldTextBubbleIsNotNewDeliveryConfirmation() {
@@ -55,11 +55,11 @@ class InternshipBrowserTest {
         page.locator(".chat-header").evaluate("el=>el.textContent=''");
         page.locator(".btn-startchat").evaluate("""
             el=>el.onclick=()=>{document.querySelector('#chat').hidden=false;
-                setTimeout(()=>document.querySelector('.chat-header').textContent='测试HR 测试公司 库存分析实习生',11000);return false;}
+                setTimeout(()=>document.querySelector('.chat-header').textContent='测试HR 测试公司 产品实习生',11000);return false;}
             """);
         var port=runner.port(page,job);assertTrue(port.openChat());assertTrue(port.targetMatches());
         assertEquals(0,page.locator("li.item-myself").count());
-        page.locator(".chat-header").evaluate("el=>el.textContent='测试HR 其他公司 库存分析实习生'");
+        page.locator(".chat-header").evaluate("el=>el.textContent='测试HR 其他公司 产品实习生'");
         assertFalse(port.targetMatches());
     }
     @Test void firstLightweightGreetingReopensFullChatAndReallyUploadsImage() throws Exception {
@@ -72,7 +72,7 @@ class InternshipBrowserTest {
         String url="https://www.zhipin.com/job_detail/lightweight.html",chat="https://www.zhipin.com/web/geek/chat";
         String jd="负责产品需求分析和PRD。招募实习生。",greeting="测试招呼语";
         page.context().route(url,route->route.fulfill(new Route.FulfillOptions().setContentType("text/html; charset=utf-8").setBody("""
-            <div class='job-name'><h1>库存分析实习生</h1></div><div class='job-banner'>示例甲城 240元/天</div>
+            <div class='job-name'><h1>产品实习生</h1></div><div class='job-banner'>北京 300元/天</div>
             <div class='sider-company'>测试公司</div><div class='boss-info'>测试HR</div><p>负责产品需求分析和PRD。招募实习生。</p>
             <a class='btn-startchat' onclick='enterChat()'>立即沟通</a>
             <div id='light' hidden><span>测试HR 测试公司</span><p>测试招呼语</p><textarea placeholder='请简短描述您的问题'></textarea>
@@ -84,7 +84,7 @@ class InternshipBrowserTest {
               else location.href='/web/geek/chat';}</script>
             """.replace("POPUP_COUNT",Integer.toString(popupCount)))));
         page.context().route(chat,route->route.fulfill(new Route.FulfillOptions().setContentType("text/html; charset=utf-8").setBody("""
-            <div class='chat-conversation'><div class='receiver'>测试HR 测试公司</div><div class='chat-position-content'>库存分析实习生</div>
+            <div class='chat-conversation'><div class='receiver'>测试HR 测试公司</div><div class='chat-position-content'>产品实习生</div>
             <div class='chat-record'><div class='chat-message'><ul class='im-list'><li class='message-item item-myself'>
             <div class='message-content'><span class='message-status'>送达</span><p>测试招呼语</p></div></li></ul></div></div>
             <div class='chat-controls'><div id='chat-input' contenteditable='true'></div>
@@ -102,7 +102,7 @@ class InternshipBrowserTest {
         var actualHelper=new Boss(mock(BossService.class),mock(AiService.class),images);
         var provider=mock(ObjectProvider.class);when(provider.getObject()).thenReturn(actualHelper);
         var store=new InternshipStore(directory);var actualRunner=new InternshipRunner(store,mock(AiService.class),null,provider,images,null);
-        var target=new JSONObject(job.toString()).put("url",url).put("jd",jd).put("salary","240元/天").put("city","示例甲城");
+        var target=new JSONObject(job.toString()).put("url",url).put("jd",jd).put("salary","300元/天").put("city","北京");
         var entry=new JSONObject().put("job",target).put("status","screened");store.save("light",entry);page.navigate(url);
         assertTrue(InternshipDelivery.send(store,"light",entry,greeting,()->false,actualRunner.port(page,target)));
         assertEquals("complete",store.get("light").getString("status"));
@@ -113,7 +113,7 @@ class InternshipBrowserTest {
     }
     @Test void differentRoleAtSameRecruiterIsRejected() {
         var port=runner.port(page,job);port.openChat();
-        page.locator(".chat-header").evaluate("el=>el.textContent='测试HR 测试公司 仓库作业实习生'");
+        page.locator(".chat-header").evaluate("el=>el.textContent='测试HR 测试公司 法务实习生'");
         assertFalse(port.targetMatches());assertFalse(port.sendAndConfirmText("测试招呼语"));
     }
     @Test void pausedRunnerDoesNotClickSend() {
@@ -138,10 +138,10 @@ class InternshipBrowserTest {
     @Test void nativeAutomaticGreetingAndStatusAreConfirmedWithoutDuplicateSending() {
         String url="https://www.zhipin.com/web/geek/chat";
         page.context().route(url,route->route.fulfill(new Route.FulfillOptions().setContentType("text/html; charset=utf-8").setBody("""
-            <h1>库存分析实习生</h1><aside>测试HR 测试公司 库存分析实习生</aside>
+            <h1>产品实习生</h1><aside>测试HR 测试公司 产品实习生</aside>
             <a class='btn-startchat' onclick="document.querySelector('.chat-conversation').hidden=false;sendText()">立即沟通</a>
             <div class='chat-conversation' hidden><div class='receiver'>测试HR 测试公司</div>
-            <div class='chat-position-content'>库存分析实习生</div>
+            <div class='chat-position-content'>产品实习生</div>
             <div class='chat-record'><div class='chat-message'><ul class='im-list'></ul></div></div>
             <div id='chat-input' contenteditable='true'></div><button class='btn-send' onclick='sendText()'>发送</button></div>
             <script>function sendText(){document.querySelector('.im-list').insertAdjacentHTML('beforeend',
@@ -163,7 +163,7 @@ class InternshipBrowserTest {
         var scanner=new InternshipRunner(store,ai,manager,provider,mock(BossResumeImageService.class),config);
         org.springframework.test.util.ReflectionTestUtils.setField(scanner,"modelEnabled",true);
         String jd="负责产品需求分析和PRD编写。招募实习生。";
-        JSONObject answer=new JSONObject().put("decision","apply").put("category","库存分析实习")
+        JSONObject answer=new JSONObject().put("decision","apply").put("category","产品实习")
                 .put("confidence",0.95).put("matchScore",85).put("reason","依据职责和候选人经历匹配")
                 .put("jdEvidence",new org.json.JSONArray().put("产品需求分析"))
                 .put("resumeEvidence",new org.json.JSONArray().put("PRD"))
@@ -173,25 +173,25 @@ class InternshipBrowserTest {
         page.context().route("https://www.zhipin.com/**",route->{
             String url=route.request().url();requested.add(url);
             if(url.contains("/wapi/zpgeek/job/detail.json")) {
-                JSONObject info=new JSONObject().put("encryptId","test").put("jobName","库存分析实习生")
-                    .put("postDescription",jd).put("salaryDesc","240元/天").put("locationName","示例甲城");
+                JSONObject info=new JSONObject().put("encryptId","test").put("jobName","产品实习生")
+                    .put("postDescription",jd).put("salaryDesc","300元/天").put("locationName","北京");
                 route.fulfill(new Route.FulfillOptions().setContentType("application/json").setBody(new JSONObject().put("zpData",new JSONObject()
                     .put("jobInfo",info).put("brandComInfo",new JSONObject().put("brandName","测试公司"))
                     .put("bossInfo",new JSONObject().put("name","测试HR"))).toString()));return;
             }
             String html=url.contains("/job_detail/")
-                    ? "<div class='job-name'><h1>库存分析实习生</h1></div><div class='company-name'>测试公司</div><div class='boss-info'><span class='name'>测试HR</span></div><div class='job-area'>示例甲城</div><div class='job-sec-text'>"+jd+"</div><a class='btn-startchat'>立即沟通</a>"
+                    ? "<div class='job-name'><h1>产品实习生</h1></div><div class='company-name'>测试公司</div><div class='boss-info'><span class='name'>测试HR</span></div><div class='job-area'>北京</div><div class='job-sec-text'>"+jd+"</div><a class='btn-startchat'>立即沟通</a>"
                     : "<div class='job-card-wrap' onclick=\"fetch('/wapi/zpgeek/job/detail.json');return false\"><a href='/job_detail/test.html'>岗位</a><a href='/job_detail/test.html'>重复岗位</a></div>";
             route.fulfill(new Route.FulfillOptions().setContentType("text/html; charset=utf-8").setBody(html));
         });
         var c=InternshipPolicy.defaults().put("confirmed",true).put("resumeText","有PRD经历")
-                .put("targetDirections","库存分析实习").put("keywords",new org.json.JSONArray().put("产品"))
+                .put("targetDirections","产品实习").put("keywords",new org.json.JSONArray().put("产品"))
                 .put("maxScan",1).put("intervalSeconds",0);
         scanner.scan(c);assertEquals(1,store.records().length());verify(ai,times(1)).sendRequest(any());
         assertEquals("screened",store.records().getJSONObject(store.records().keys().next()).getString("status"));
         scanner.scan(c.put("source","recommend"));verify(ai,times(1)).sendRequest(any());
         assertTrue(requested.stream().anyMatch(url->url.contains("query=")));
-        assertTrue(requested.stream().anyMatch(url->url.endsWith("/web/geek/jobs?city=100010000")));
+        assertTrue(requested.stream().anyMatch(url->url.endsWith("/web/geek/jobs")));
         verify(helper,never()).sendImageResume(any(),any());
     }
     @Test @SuppressWarnings("unchecked") void autoDeliveryUsesLiveDetailEntryAndRecordsBothConfirmations() {
@@ -207,7 +207,7 @@ class InternshipBrowserTest {
         org.springframework.test.util.ReflectionTestUtils.setField(scanner,"modelEnabled",true);
         org.springframework.test.util.ReflectionTestUtils.setField(scanner,"sendingEnabled",true);
         String jd="负责产品需求分析和PRD编写。招募实习生。";
-        when(ai.sendRequest(any())).thenReturn(new JSONObject().put("decision",decision).put("category","库存分析实习")
+        when(ai.sendRequest(any())).thenReturn(new JSONObject().put("decision",decision).put("category","产品实习")
                 .put("confidence",0.95).put("matchScore",85).put("reason","产品职责与PRD经历匹配")
                 .put("jdEvidence",new org.json.JSONArray().put("产品需求分析"))
                 .put("resumeEvidence",new org.json.JSONArray().put("PRD"))
@@ -216,20 +216,20 @@ class InternshipBrowserTest {
         page.context().route("https://www.zhipin.com/**",route->{
             String url=route.request().url();requests.add(url);
             if(url.contains("/wapi/zpgeek/job/detail.json")) {
-                var info=new JSONObject().put("encryptId","test").put("jobName","库存分析实习生").put("postDescription",jd)
-                        .put("salaryDesc","240元/天").put("locationName","示例甲城");
+                var info=new JSONObject().put("encryptId","test").put("jobName","产品实习生").put("postDescription",jd)
+                        .put("salaryDesc","300元/天").put("locationName","北京");
                 route.fulfill(new Route.FulfillOptions().setContentType("application/json").setBody(new JSONObject()
                         .put("zpData",new JSONObject().put("jobInfo",info)
                                 .put("brandComInfo",new JSONObject().put("brandName","测试公司"))
                                 .put("bossInfo",new JSONObject().put("name","测试HR"))).toString()));return;
             }
-            String html=url.contains("/job_detail/") ? chatHtml+"<div class='job-banner'>示例甲城 240元/天</div><div class='sider-company'>测试公司</div><div>测试HR "+jd+"</div>" :
-                    "<div class='job-card-wrap' onclick=\"fetch('/wapi/zpgeek/job/detail.json');return false\"><a href='/job_detail/test.html'>库存分析实习生</a></div>"
+            String html=url.contains("/job_detail/") ? chatHtml+"<div class='job-banner'>北京 300元/天</div><div class='sider-company'>测试公司</div><div>测试HR "+jd+"</div>" :
+                    "<div class='job-card-wrap' onclick=\"fetch('/wapi/zpgeek/job/detail.json');return false\"><a href='/job_detail/test.html'>产品实习生</a></div>"
                     +"<a class='more-job-btn' href='/job_detail/test.html?securityId=fixture'>更多详情</a>";
             route.fulfill(new Route.FulfillOptions().setContentType("text/html; charset=utf-8").setBody(html));
         });
         when(helper.sendImageResume(any(),any())).thenAnswer(call->((java.util.function.BooleanSupplier)call.getArgument(1)).getAsBoolean());
-        var c=InternshipPolicy.defaults().put("confirmed",true).put("resumeText","有PRD经历").put("targetDirections","库存分析实习")
+        var c=InternshipPolicy.defaults().put("confirmed",true).put("resumeText","有PRD经历").put("targetDirections","产品实习")
                 .put("source","recommend").put("mode","auto").put("greeting","测试招呼语").put("maxScan",1).put("intervalSeconds",0);
         store.saveSettings(new JSONObject(c.toString()).put("intervalSeconds",5));
         org.springframework.test.util.ReflectionTestUtils.setField(scanner,"scheduledAutoReview",scheduled);
@@ -254,7 +254,7 @@ class InternshipBrowserTest {
         org.springframework.test.util.ReflectionTestUtils.setField(nextDayScanner,"modelEnabled",true);
         org.springframework.test.util.ReflectionTestUtils.setField(nextDayScanner,"scheduledAutoReview",scheduled);
         nextDayScanner.scan(new JSONObject(c.toString()).put("source","search").put("keywords",new org.json.JSONArray().put("产品")));
-        verify(ai,times(1)).sendRequest(any());verify(helper,times(2)).sendImageResume(any(),any());
+        verify(ai,times(2)).sendRequest(any());verify(helper,times(2)).sendImageResume(any(),any());
         nextDayScanner.scan(new JSONObject(c.toString()).put("source","recommend"));
         verify(helper,times(2)).sendImageResume(any(),any());
     }
@@ -263,26 +263,26 @@ class InternshipBrowserTest {
         var provider=mock(ObjectProvider.class);when(provider.getObject()).thenReturn(helper);var store=new InternshipStore(directory);
         var scanner=new InternshipRunner(store,ai,manager,provider,mock(BossResumeImageService.class),null);
         org.springframework.test.util.ReflectionTestUtils.setField(scanner,"modelEnabled",true);
-        when(ai.sendRequest(any())).thenReturn(new JSONObject().put("decision","apply").put("category","库存分析实习").put("confidence",0.95).put("matchScore",85)
+        when(ai.sendRequest(any())).thenReturn(new JSONObject().put("decision","apply").put("category","产品实习").put("confidence",0.95).put("matchScore",85)
                 .put("reason","产品需求职责匹配").put("jdEvidence",new org.json.JSONArray().put("产品需求分析"))
                 .put("resumeEvidence",new org.json.JSONArray().put("PRD")).put("unknowns",new org.json.JSONArray())
                 .put("constraintViolations",new org.json.JSONArray()).toString());
         var detailReads=new java.util.ArrayList<String>();StringBuilder html=new StringBuilder("<meta charset='utf-8'>");
-        html.append("<div class='condition-filter-select' onmouseenter=\"document.querySelector('#types').hidden=false\"><button class='current-select'>求职类型(1)</button><ul id='types' class='filter-select-dropdown' hidden><li onclick=\"document.body.dataset.internship='yes';document.querySelector('.current-select').textContent='实习';document.querySelector('#types').hidden=true\">实习</li></ul></div>");
-        for(int i=0;i<20;i++)html.append("<div class='job-card-wrap'><a href='/job_detail/monthly"+i+".html'>数据分析师</a><span class='salary'>\ue034\ue031K</span><p>3-5年</p></div>");
-        html.append("<div class='job-card-wrap'><a href='/job_detail/years.html'>数据分析师</a><span class='salary'>240元/天</span><p>3-5年</p></div>");
-        for(String id:new String[]{"hidden","valid"})html.append("<div class='job-card-wrap' onclick=\"fetch('/wapi/zpgeek/job/detail.json?id="+id+"');return false\"><a href='/job_detail/"+id+".html'>库存分析实习生</a><span class='salary'>240元/天</span><p>在校/应届</p></div>");
+        html.append("<button onclick=\"document.querySelector('#types').hidden=false\">求职类型(1)</button><div id='types' hidden><button onclick=\"document.body.dataset.internship='yes';document.querySelector('#types').hidden=true\">实习</button></div>");
+        for(int i=0;i<20;i++)html.append("<div class='job-card-wrap'><a href='/job_detail/monthly"+i+".html'>产品经理</a><span class='salary'>\ue034\ue031K</span><p>3-5年</p></div>");
+        html.append("<div class='job-card-wrap'><a href='/job_detail/years.html'>产品经理</a><span class='salary'>300元/天</span><p>3-5年</p></div>");
+        for(String id:new String[]{"hidden","valid"})html.append("<div class='job-card-wrap' onclick=\"fetch('/wapi/zpgeek/job/detail.json?id="+id+"');return false\"><a href='/job_detail/"+id+".html'>产品实习生</a><span class='salary'>300元/天</span><p>在校/应届</p></div>");
         page.context().route("https://www.zhipin.com/**",route->{
             if(!route.request().url().contains("/wapi/")){route.fulfill(new Route.FulfillOptions().setContentType("text/html; charset=utf-8").setBody(html.toString()));return;}
             String id=route.request().url().endsWith("hidden")?"hidden":"valid";detailReads.add(id);
-            String jd=id.equals("hidden")?"招募库存分析实习生，需3年以上互联网产品工作经验。":"招募实习生，负责产品需求分析及PRD编写。";
-            var info=new JSONObject().put("encryptId",id).put("jobName","库存分析实习生").put("postDescription",jd)
-                    .put("salaryDesc","240元/天").put("locationName","示例甲城").put("experienceName","在校/应届");
+            String jd=id.equals("hidden")?"招募产品实习生，需3年以上互联网产品工作经验。":"招募实习生，负责产品需求分析及PRD编写。";
+            var info=new JSONObject().put("encryptId",id).put("jobName","产品实习生").put("postDescription",jd)
+                    .put("salaryDesc","300元/天").put("locationName","北京").put("experienceName","在校/应届");
             route.fulfill(new Route.FulfillOptions().setContentType("application/json").setBody(new JSONObject().put("zpData",new JSONObject()
                     .put("jobInfo",info).put("brandComInfo",new JSONObject().put("brandName","测试公司"))
                     .put("bossInfo",new JSONObject().put("name","测试HR"))).toString()));
         });
-        scanner.scan(InternshipPolicy.defaults().put("confirmed",true).put("resumeText","有PRD经历").put("targetDirections","库存分析实习")
+        scanner.scan(InternshipPolicy.defaults().put("confirmed",true).put("resumeText","有PRD经历").put("targetDirections","产品实习")
                 .put("source","recommend").put("maxScan",1).put("intervalSeconds",0));
         assertEquals(java.util.List.of("hidden","valid"),detailReads);verify(ai,times(1)).sendRequest(any());
         assertEquals(1,store.candidateRecords().length());assertEquals(1,store.roundSummary().getInt("total"));

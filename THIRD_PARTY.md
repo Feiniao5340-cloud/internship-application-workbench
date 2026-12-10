@@ -1,15 +1,13 @@
 # 来源、许可证与运行时
 
-工作台基于 https://github.com/loks666/get_jobs 改造，保留get_jobs/LICENSE中的PolyForm Noncommercial 1.0.0和Required Notice。分发成品时许可证位于根目录LICENSE；分享、修改和分发须按适用许可进行，不将整个项目改标MIT。
+工作台基于 https://github.com/loks666/get_jobs 改造，保留 `get_jobs/LICENSE` 中的 PolyForm Noncommercial 1.0.0 与 Required Notice。分发成品时许可证位于根目录 `LICENSE`；分享、修改和分发须遵守对应条款，不得将整个项目改标为 MIT。
 
-语义分类方法参考 https://github.com/yeatssc/boss-auto-apply ，版本及MIT文本在get_jobs/third-party（成品为third-party）。
+岗位语义分类思路参考 https://github.com/yeatssc/boss-auto-apply ，版本说明与 MIT 许可文本保存在 `get_jobs/third-party`（成品包内为 `third-party`）。
 
-Windows成品附带由Eclipse Temurin JDK21生成的运行时，保留runtime/java/legal及NOTICE。源代码、构建及对应版本从 https://adoptium.net/ 和 https://github.com/adoptium/temurin21-binaries 获取；实际版本在runtime/java/release。请按该运行时GPLv2及Classpath Exception等许可要求分发。
+Windows 与 macOS 便携成品均附带由 Eclipse Temurin JDK 21 通过 `jlink` 生成的精简运行时，保留 `runtime/java/legal` 与 `NOTICE`。对应源码与发行版本可从 https://adoptium.net/ 及 https://github.com/adoptium/temurin21-binaries 获取，实际版本见 `runtime/java/release`，分发时须遵循 GPLv2 with Classpath Exception 许可要求。
 
-Node版本在release-manifest.json，对应版本许可保存在runtime/node/LICENSE，对应源码为 https://github.com/nodejs/node 。
+Node.js 运行时版本记录在 `release-manifest.json`，对应 MIT 许可保存在 `runtime/node/LICENSE`，源码位于 https://github.com/nodejs/node 。
 
-浏览器驱动来自Patchright/Playwright，完整包内LICENSE/NOTICE保留于driver/package；Java依赖许可随各依赖JAR保留。构建依赖见get_jobs/build.gradle.kts。未捆绑Chrome/Edge或Codex程序、用户会话和模型额度。
+浏览器驱动来自 Patchright / Playwright，完整许可与声明保存在 `driver/package`；Java 第三方依赖（包括 Spring Boot、SQLite JDBC、PDFBox、JNA 等）许可随依赖 JAR 保留，完整依赖清单见 `get_jobs/build.gradle.kts`。成品包未捆绑 Chrome/Edge 浏览器、任何第三方 AI CLI 工具（Antigravity / Claude / Gemini / Codex）、用户账号会话或模型额度。
 
-本文件是来源清单，不意味着已经完成所有分发法务核验。公开发布或商业使用前应复核所有适用许可证；上游非商业限制不得忽略。
-
-JNA 5.17.0 用于Windows后台窗口控制；许可证与来源说明见 get_jobs/third-party/jna。
+JNA 5.17.0 用于 Windows 后台窗口控制，许可与来源见 `get_jobs/third-party/jna`。本文件为技术来源清单，不构成独立法务意见，公开发布或超出非商业范围前请自行核对上游条款。

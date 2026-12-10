@@ -45,6 +45,15 @@ class InternshipRankingTest {
         store.save(id,new JSONObject().put("job",job).put("result",result).put("status","screened").put("approved",false)
                 .put("roundId",round).put("settingsHash",InternshipPolicy.fingerprint(settings)));
     }
+    @Test void onlyExplicitBenchmarkCanSendOutsideNormalHours() {
+        runner.clock=java.time.Clock.fixed(java.time.Instant.parse("2026-10-29T15:00:00Z"),java.time.ZoneOffset.UTC);
+        org.springframework.test.util.ReflectionTestUtils.setField(runner,"scheduledSlot","test-slot");
+        assertTrue(runner.sendWindowEnded());
+        org.springframework.test.util.ReflectionTestUtils.setField(runner,"oneOffBenchmark",true);
+        assertFalse(runner.sendWindowEnded());
+        assertThrows(IllegalArgumentException.class,()->InternshipPolicy.validateSettings(new JSONObject(settings.toString()).put("intervalSeconds",10).put("maxSend",500)));
+        assertDoesNotThrow(()->InternshipPolicy.validateSettings(new JSONObject(settings.toString()).put("intervalSeconds",10).put("maxSend",500).put("oneOffBenchmark",true)));
+    }
     @Test void directDeliverySendsImmediatelyAndSharesOneRoundBudgetAcrossCalls() {
         settings.put("directDelivery",true).put("maxSend",1).put("continuousDelivery",true);
         candidate("early","apply",20,0.9,"300元/天");

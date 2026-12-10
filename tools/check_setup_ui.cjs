@@ -9,7 +9,7 @@ await page.route('**/*',r=>{let body;const req=r.request(),url=new URL(req.url()
 if(url.pathname==='/parallel.html')return r.fulfill({contentType:'text/html; charset=utf-8',body:html});
 if(api==='status')body=state;else if(api==='profile'){if(req.method()==='PUT'){Object.assign(profile,req.postDataJSON());saves++;body={saved:true}}else body=profile}
 else if(api==='resume-image'){if(req.method()==='POST'){uploads++;body={saved:true,exists:true}}else body={exists:false}}
-else if(api==='model-check')body={connection:{ready:true}};else if(api==='events'||api.startsWith('rounds'))body=[];else if(api.endsWith('/records'))body={};else throw Error('Unexpected mutation/request '+api);
+else if(api==='model-check')body={connection:{ready:true}};else if(api==='model-config')body={provider:'api',model:'',apiBase:'https://api.openai.com/v1',hasApiKey:false,cliPath:'',cliArgs:'',detectedClis:{}};else if(api==='schedule-config')body={startTime:'07:00',endTime:'17:00',daysOfWeek:[1,2,3,4,5,6,7],frequencyMode:'continuous',cooldownMinutes:0,intervalMinutes:60,dailyTarget:200};else if(api==='model-options')body={provider:'api',source:'preset',note:'',models:[]};else if(api==='events'||api.startsWith('rounds'))body=[];else if(api.endsWith('/records'))body={};else throw Error('Unexpected mutation/request '+api);
 return r.fulfill({contentType:'application/json',body:JSON.stringify(body)});});
 await page.goto('http://127.0.0.1:9567/parallel.html');await page.locator('#card-zhilian').waitFor();
 assert.equal(await page.locator('#autoConfirmReview').isChecked(),false);assert.equal(await page.locator('#confirmed').isChecked(),false);

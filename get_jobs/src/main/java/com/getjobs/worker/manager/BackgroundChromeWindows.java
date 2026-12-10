@@ -8,7 +8,11 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /** Controls only windows belonging to the exact browser PID obtained from our own CDP connection. */
-public final class BackgroundChromeWindows implements AutoCloseable {
+public final class BackgroundChromeWindows implements BackgroundBrowserController {
+    private static final int GWL_EXSTYLE = -20;
+    private static final int WS_EX_TOOLWINDOW = 0x00000080;
+    private static final int WS_EX_NOACTIVATE = 0x08000000;
+
     interface Windows {
         Map<Long,Integer> windows();
         long foreground();
@@ -26,6 +30,8 @@ public final class BackgroundChromeWindows implements AutoCloseable {
         boolean SetForegroundWindow(Pointer window);
         boolean ShowWindowAsync(Pointer window,int command);
         boolean SetWindowPos(Pointer window,Pointer insertAfter,int x,int y,int width,int height,int flags);
+        int GetWindowLongW(Pointer window,int index);
+        int SetWindowLongW(Pointer window,int index,int newLong);
     }
     static class NativeWindows implements Windows {
         final User32 api=Native.load("user32",User32.class);
@@ -35,8 +41,26 @@ public final class BackgroundChromeWindows implements AutoCloseable {
         }
         public long foreground(){return Pointer.nativeValue(api.GetForegroundWindow());}
         public boolean visible(long h){return api.IsWindowVisible(new Pointer(h));}
-        public void hide(long h){api.ShowWindowAsync(new Pointer(h),0);}
-        public void show(long h){api.SetWindowPos(new Pointer(h),null,80,80,1440,1000,0x0004|0x0010);api.ShowWindowAsync(new Pointer(h),4);}
+        public void hide(long h){
+            Pointer ptr=new Pointer(h);
+            try {
+                int ex=api.GetWindowLongW(ptr,GWL_EXSTYLE);
+                if((ex&(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW))!=(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW)){
+                    api.SetWindowLongW(ptr,GWL_EXSTYLE,ex|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW);
+                }
+            } catch (Throwable ignored) {}
+            api.ShowWindowAsync(ptr,0);
+        }
+        public void show(long h){
+            Pointer ptr=new Pointer(h);
+            try {
+                int ex=api.GetWindowLongW(ptr,GWL_EXSTYLE);
+                int cleaned=ex&~(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW);
+                if(cleaned!=ex)api.SetWindowLongW(ptr,GWL_EXSTYLE,cleaned);
+            } catch (Throwable ignored) {}
+            api.SetWindowPos(ptr,null,80,80,1440,1000,0x0004|0x0010);
+            api.ShowWindowAsync(ptr,4);
+        }
         public void foreground(long h){if(h!=0)api.SetForegroundWindow(new Pointer(h));}
     }
     private final int browserPid;
@@ -61,7 +85,7 @@ public final class BackgroundChromeWindows implements AutoCloseable {
         }finally{session.detach();}
         var process=ProcessHandle.of(pid).orElseThrow(()->new IllegalStateException("浏览器进程已结束"));
         var owner=new BackgroundChromeWindows(pid,new NativeWindows(),foreground,process::isAlive);owner.tick();owner.ensureHealthy();
-        owner.monitor.scheduleWithFixedDelay(owner::tick,150,150,TimeUnit.MILLISECONDS);return owner;
+        owner.monitor.scheduleWithFixedDelay(owner::tick,40,40,TimeUnit.MILLISECONDS);return owner;
     }
     synchronized void tick() {
         if(closed)return;
@@ -73,7 +97,7 @@ public final class BackgroundChromeWindows implements AutoCloseable {
             if(all.getOrDefault(windows.foreground(),0)==browserPid&&previousForeground!=0&&all.containsKey(previousForeground)&&!OWNED_BROWSERS.contains(all.get(previousForeground)))windows.foreground(previousForeground);
         }catch(RuntimeException e){failed=true;}
     }
-    public void ensureHealthy(){if(failed)throw new IllegalStateException("后台浏览器窗口控制失败，已停止自动操作，请检查工作台");}
-    public synchronized void showAndClose(){close();if(!ownerAlive.getAsBoolean())return;for(var entry:windows.windows().entrySet())if(entry.getValue()==browserPid&&hiddenByUs.contains(entry.getKey()))windows.show(entry.getKey());}
+    @Override public void ensureHealthy(){if(failed)throw new IllegalStateException("后台浏览器窗口控制失败，已停止自动操作，请检查工作台");}
+    @Override public synchronized void showAndClose(){close();if(!ownerAlive.getAsBoolean())return;for(var entry:windows.windows().entrySet())if(entry.getValue()==browserPid&&hiddenByUs.contains(entry.getKey()))windows.show(entry.getKey());}
     @Override public synchronized void close(){closed=true;OWNED_BROWSERS.remove(browserPid);monitor.shutdownNow();}
 }

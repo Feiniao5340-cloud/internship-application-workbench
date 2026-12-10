@@ -36,7 +36,7 @@ class InternshipEvidenceTest {
         assertNull(InternshipPolicy.evidenceQuote(original,"RAG知识库并负责模型训练"));
     }
     @Test void acceptsWhitespaceAndInvisibleFormattingWithoutRewritingStoredEvidence() {
-        var c=fixture.profile().put("resumeText","参与库存分析工具需求分析并编写Ｐ Ｒ\nＤ。\u200b");
+        var c=fixture.profile().put("resumeText","参与法律产品需求分析并编写Ｐ Ｒ\nＤ。\u200b");
         var result=InternshipPolicy.evaluate(c,fixture.job(),fixture.answer("apply").toString());
         assertEquals("apply",result.getString("decision"));assertFalse(result.optBoolean("pendingModel"));
         assertEquals("编写Ｐ Ｒ\nＤ",result.getJSONArray("resumeEvidence").getString(0));
@@ -64,7 +64,7 @@ class InternshipEvidenceTest {
     }
     @Test void validAnswerAndFormattingDifferenceNeverUseExtraModelCall() {
         var ai=mock(AiService.class);when(ai.sendRequest(anyString())).thenReturn(fixture.answer("apply").toString());
-        var c=fixture.profile().put("resumeText","参与库存分析工具需求分析并编写P R D。");
+        var c=fixture.profile().put("resumeText","参与法律产品需求分析并编写P R D。");
         var result=runner(ai).analyze(c,fixture.job());assertEquals("apply",result.getString("decision"));
         assertEquals(1,result.getInt("validationAttempts"));verify(ai).sendRequest(anyString());
     }

@@ -91,10 +91,10 @@ public class InternshipStore {
     }
     public synchronized JSONObject records() { return read("records.json"); }
     public synchronized JSONObject candidateRecords() {
-        JSONObject visible=new JSONObject(),all=records();
+        JSONObject visible=new JSONObject(),all=records(),currentSettings=settings();
         for(String id:all.keySet()) {
             JSONObject r=all.getJSONObject(id);
-            if(!r.optBoolean("excludedFromPool") && (attempted(r) || InternshipPolicy.formalReason(r.getJSONObject("job")).isBlank()))visible.put(id,r);
+            if(!r.optBoolean("excludedFromPool") && (attempted(r) || InternshipPolicy.preFilterReason(currentSettings,r.getJSONObject("job")).isBlank()))visible.put(id,r);
         }
         return visible;
     }
@@ -174,9 +174,9 @@ public class InternshipStore {
         if(!already && round.optString("id").equals(roundId)) {round.put("preExcluded",round.optInt("preExcluded")+1);write("round.json",round);}
     }
     public synchronized int archiveFormalRecords() {
-        int count=0;JSONObject all=records();
+        int count=0;JSONObject all=records(),currentSettings=settings();
         for(String id:all.keySet()) {
-            JSONObject r=all.getJSONObject(id);String reason=InternshipPolicy.formalReason(r.getJSONObject("job"));
+            JSONObject r=all.getJSONObject(id);String reason=InternshipPolicy.preFilterReason(currentSettings,r.getJSONObject("job"));
             if(!attempted(r) && !r.optBoolean("excludedFromPool") && !reason.isBlank()) {exclude(id,r.getJSONObject("job"),reason,"historical");count++;}
         }
         return count;
@@ -198,11 +198,11 @@ public class InternshipStore {
         write("records.json", all);
     }
     public synchronized void approve(String id) {
-        JSONObject r = get(id);
-        if (r == null || r.optBoolean("excludedFromPool") || !InternshipPolicy.formalReason(r.optJSONObject("job")==null?new JSONObject():r.getJSONObject("job")).isBlank()
+        JSONObject r = get(id), currentSettings = settings();
+        if (r == null || r.optBoolean("excludedFromPool") || !InternshipPolicy.preFilterReason(currentSettings,r.optJSONObject("job")==null?new JSONObject():r.getJSONObject("job")).isBlank()
                 || !java.util.Set.of("screened","ready_image").contains(r.optString("status"))
-                || !InternshipPolicy.deliveryEligible(settings(),r)
-                || !r.optString("settingsHash").equals(InternshipPolicy.fingerprint(settings())))
+                || !InternshipPolicy.deliveryEligible(currentSettings,r)
+                || !r.optString("settingsHash").equals(InternshipPolicy.fingerprint(currentSettings)))
             throw new IllegalArgumentException("请使用当前资料重新判断；待确认岗位须先填写人工确认依据");
         r.put("approved", true);
         save(id, r);

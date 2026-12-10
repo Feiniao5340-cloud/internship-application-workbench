@@ -35,8 +35,16 @@ public class ParallelModelPool extends InternshipModel {
             result.put("passed",passed);result.put("connection",status());return result;
         }catch(RuntimeException e){selfTest=Map.of("state","failed","at",java.time.Instant.now().toString(),"message","模型自检执行失败，请检查模型连接或网络");throw e;}
     }
+    public synchronized void resetSelfTest() { selfTest = Map.of("state", "not_run"); }
+    @Override public Map<String,Object> publicConfig() { return delegate.publicConfig(); }
+    @Override public synchronized Map<String,Object> updateRuntimeConfig(org.json.JSONObject update, java.nio.file.Path configPath, boolean persist) {
+        Map<String,Object> cfg = delegate.updateRuntimeConfig(update, configPath, persist);
+        resetSelfTest();
+        return cfg;
+    }
+    @Override public Map<String,Object> discoverModels(org.json.JSONObject request) { return delegate.discoverModels(request); }
     @Override public Map<String,Object> status(){var result=new java.util.LinkedHashMap<>(delegate.status());
         result.put("connectionReady",result.getOrDefault("ready",false));var check=selfTest;
-        result.put("selfTest",check);if("failed".equals(check.get("state"))){result.put("ready",false);result.put("message","模型自检未通过，请查看产品与法务样例的判断原因");}
+        result.put("selfTest",check);if("failed".equals(check.get("state"))){result.put("ready",false);result.put("message","模型自检未通过，请查看正反样例的判断原因");}
         result.put("active",active.get());result.put("waiting",waiting.get());result.put("maxConcurrent",concurrency);return result;}
 }

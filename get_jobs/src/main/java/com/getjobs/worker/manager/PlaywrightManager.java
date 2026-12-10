@@ -54,7 +54,7 @@ public class PlaywrightManager {
     private String internshipBrowserExecutable;
 
     // Playwright实例
-    private Playwright playwright;
+    private volatile Playwright playwright;
 
     // 用持久化上下文启动后没有独立的 Browser 对象，context 本身就代表这个浏览器
 
@@ -64,10 +64,10 @@ public class PlaywrightManager {
     private volatile boolean browserClosed = false;
 
     // 浏览器上下文（所有平台共享，在同一个窗口中打开多个标签页）
-    private BrowserContext context;
+    private volatile BrowserContext context;
 
     // Boss直聘页面
-    private Page bossPage;
+    private volatile Page bossPage;
 
     // 猎聘页面
     private Page liepinPage;
@@ -124,7 +124,7 @@ public class PlaywrightManager {
     private boolean protectProductionAccounts;
     private volatile boolean headlessMode;
     private volatile boolean backgroundMode;
-    private BackgroundChromeWindows backgroundWindows;
+    private BackgroundBrowserController backgroundWindows;
     private List<Cookie> displaySwitchCookies=List.of();
 
     public boolean isHeadlessMode() { return headlessMode; }
@@ -150,7 +150,7 @@ public class PlaywrightManager {
             if(backgroundMode==background)return;
             if(backgroundWindows!=null){backgroundWindows.showAndClose();backgroundWindows=null;}
             backgroundMode=background;
-            if(background&&!headlessMode&&isInitialized())backgroundWindows=BackgroundChromeWindows.start(context,BackgroundChromeWindows.currentForeground());
+            if(background&&!headlessMode&&isInitialized())backgroundWindows=BackgroundBrowserController.start(context,BackgroundBrowserController.currentForeground());
         });
     }
 
@@ -162,7 +162,12 @@ public class PlaywrightManager {
                 .setArgs(List.of("--test-type", "--disable-session-crashed-bubble",
                         "--hide-crash-restore-bubble", "--no-first-run", "--no-default-browser-check",
                         "--no-proxy-server", "--proxy-bypass-list=*", "--disable-blink-features=AutomationControlled"));
-                if(backgroundMode){var args=new ArrayList<>(options.args);args.add("--window-position=-32000,-32000");args.add("--window-size=1440,1000");options.setArgs(args);}
+        if(backgroundMode){
+            var args=new ArrayList<>(options.args);
+            args.add(BackgroundBrowserController.isMac() ? "--window-position=-2400,-2400" : "--window-position=-32000,-32000");
+            args.add("--window-size=1440,1000");
+            options.setArgs(args);
+        }
         return headlessMode||backgroundMode ? options.setViewportSize(1440, 1000) : options.setViewportSize(null);
     }
 
@@ -295,6 +300,16 @@ public class PlaywrightManager {
      * 除了命令行标志，这里再把 Preferences 里的退出状态直接改掉。
      */
     private void sanitizeProfileExitState() {
+        for (String lockName : List.of("SingletonLock", "SingletonSocket", "SingletonCookie", "lockfile")) {
+            try {
+                Path lock = USER_DATA_DIR.resolve(lockName);
+                if (Files.exists(lock, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    Files.deleteIfExists(lock);
+                }
+            } catch (Exception ignored) {
+                // If locked by a live Chrome instance, keep it untouched.
+            }
+        }
         Path preferences = USER_DATA_DIR.resolve("Default").resolve("Preferences");
         if (!Files.isRegularFile(preferences)) {
             return;
@@ -367,9 +382,9 @@ public class PlaywrightManager {
 
             // 用持久化上下文启动：Patchright 官方明确要求用 launchPersistentContext，
             // 而不是 launch() + newContext()。登录态直接落盘到 USER_DATA_DIR。
-            long foreground=backgroundMode?BackgroundChromeWindows.currentForeground():0;
+            long foreground=backgroundMode?BackgroundBrowserController.currentForeground():0;
             context = playwright.chromium().launchPersistentContext(USER_DATA_DIR, browserLaunchOptions());
-            if(backgroundMode&&!headlessMode)backgroundWindows=BackgroundChromeWindows.start(context,foreground);
+            if(backgroundMode&&!headlessMode)backgroundWindows=BackgroundBrowserController.start(context,foreground);
             if (!displaySwitchCookies.isEmpty()) {
                 context.addCookies(displaySwitchCookies);
                 displaySwitchCookies=List.of();
@@ -501,12 +516,15 @@ public class PlaywrightManager {
      */
     private Path locatePatchrightDriver() {
         Path projectDir = Paths.get(System.getProperty("user.dir"));
-        List<Path> candidates = List.of(
-                projectDir.resolve("build").resolve("patchright-driver"),
-                projectDir.resolve("patchright-driver"),
-                // 从子目录启动时往上找一级
-                projectDir.getParent() == null ? projectDir
-                        : projectDir.getParent().resolve("build").resolve("patchright-driver"));
+        Path parent = projectDir.getParent();
+        List<Path> candidates = new ArrayList<>();
+        candidates.add(projectDir.resolve("build").resolve("patchright-driver"));
+        candidates.add(projectDir.resolve("patchright-driver"));
+        candidates.add(projectDir.resolve("driver"));
+        if (parent != null) {
+            candidates.add(parent.resolve("driver"));
+            candidates.add(parent.resolve("build").resolve("patchright-driver"));
+        }
         for (Path candidate : candidates) {
             if (Files.isRegularFile(candidate.resolve("package").resolve("cli.js"))) {
                 return candidate.toAbsolutePath();
@@ -516,11 +534,26 @@ public class PlaywrightManager {
     }
 
     /**
-     * 从 PATH 里找 node 可执行文件。
+     * 从便携运行目录、PATH 及 macOS/Linux 常见目录里找 node 可执行文件。
      */
     private String locateNodeExecutable() {
         boolean windows = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("windows");
         String exe = windows ? "node.exe" : "node";
+        Path cwd = Paths.get(System.getProperty("user.dir"));
+        List<Path> extra = new ArrayList<>();
+        if (cwd.getParent() != null) {
+            extra.add(cwd.getParent().resolve("runtime").resolve("node").resolve(windows ? exe : "bin/" + exe));
+            extra.add(cwd.getParent().resolve("runtime").resolve("node").resolve("bin").resolve(exe));
+        }
+        if (!windows) {
+            extra.add(Paths.get("/opt/homebrew/bin", exe));
+            extra.add(Paths.get("/usr/local/bin", exe));
+            String home = System.getProperty("user.home", "");
+            if (!home.isBlank()) extra.add(Paths.get(home, ".local", "bin", exe));
+        }
+        for (Path p : extra) {
+            if (Files.isRegularFile(p)) return p.toAbsolutePath().toString();
+        }
         String path = System.getenv("PATH");
         if (path == null) {
             return null;
@@ -1885,40 +1918,25 @@ public class PlaywrightManager {
     public void destroy() {
         if(backgroundWindows!=null){backgroundWindows.close();backgroundWindows=null;}
         log.info("开始关闭Playwright管理器...");
-
-        try {
-            // 关闭所有页面
-            if (bossPage != null) {
-                bossPage.close();
-                log.info("Boss直聘页面已关闭");
+        Runnable closeAll = () -> {
+            try {
+                if (bossPage != null) { bossPage.close(); log.info("Boss直聘页面已关闭"); }
+                if (liepinPage != null) { liepinPage.close(); log.info("猎聘页面已关闭"); }
+                if (job51Page != null) { job51Page.close(); log.info("51job页面已关闭"); }
+                if (zhilianPage != null) { zhilianPage.close(); log.info("智联招聘页面已关闭"); }
+                if (context != null) { context.close(); log.info("共享BrowserContext已关闭，浏览器已退出"); }
+                if (playwright != null) { playwright.close(); log.info("Playwright实例已关闭"); }
+                log.info("Playwright管理器关闭完成！");
+            } catch (Exception e) {
+                log.error("关闭Playwright管理器时发生错误", e);
+            } finally {
+                bossPage = null; liepinPage = null; job51Page = null; zhilianPage = null;
+                context = null; playwright = null; browserClosed = true;
             }
-            if (liepinPage != null) {
-                liepinPage.close();
-                log.info("猎聘页面已关闭");
-            }
-            if (job51Page != null) {
-                job51Page.close();
-                log.info("51job页面已关闭");
-            }
-            if (zhilianPage != null) {
-                zhilianPage.close();
-                log.info("智联招聘页面已关闭");
-            }
-
-            // 关闭共享的BrowserContext（持久化上下文关闭即等于关浏览器，没有独立的 Browser 对象）
-            if (context != null) {
-                context.close();
-                log.info("共享BrowserContext已关闭，浏览器已退出");
-            }
-
-            if (playwright != null) {
-                playwright.close();
-                log.info("Playwright实例已关闭");
-            }
-
-            log.info("Playwright管理器关闭完成！");
-        } catch (Exception e) {
-            log.error("关闭Playwright管理器时发生错误", e);
+        };
+        if (playwright != null || context != null) {
+            try { runOnPlaywright(closeAll); }
+            catch (Exception e) { log.warn("Playwright线程关闭失败，回退清理: {}", e.getMessage()); }
         }
     }
 
@@ -1934,28 +1952,122 @@ public class PlaywrightManager {
         }
         return matches;
     }
+    /** Pure POSIX parser for `ps -axo pid=,lstart=,args=` to uniquely identify our own Chrome root process. */
+    static PosixBrowserIdentity selectUniquePosixBrowser(String psOutput, Path profile) {
+        String expected = profile.toAbsolutePath().normalize().toString();
+        List<PosixBrowserIdentity> matches = new ArrayList<>();
+        if (psOutput == null) return null;
+        java.util.regex.Pattern linePattern = java.util.regex.Pattern.compile("^\\s*(\\d+)\\s+(\\S+\\s+\\S+\\s+\\d+\\s+\\d{2}:\\d{2}:\\d{2}\\s+\\d{4})\\s+(.*)$");
+        for (String line : psOutput.split("\\R")) {
+            var m = linePattern.matcher(line);
+            if (!m.matches()) continue;
+            long pid = Long.parseLong(m.group(1));
+            String started = m.group(2).trim();
+            String argsLine = m.group(3);
+            if (argsLine.matches(".*(?:^|\\s)--type=.*")) continue;
+            if (matchesPosixUserDataDir(argsLine, expected)) {
+                matches.add(new PosixBrowserIdentity(pid, started, argsLine));
+            }
+        }
+        return matches.size() == 1 ? matches.getFirst() : null;
+    }
+
+    private static boolean matchesPosixUserDataDir(String argsLine, String expectedProfile) {
+        int idx = argsLine.indexOf("--user-data-dir=");
+        while (idx >= 0) {
+            if (idx == 0 || Character.isWhitespace(argsLine.charAt(idx - 1))) {
+                String rest = argsLine.substring(idx + "--user-data-dir=".length());
+                if (rest.equals(expectedProfile) || rest.startsWith(expectedProfile + " ")) return true;
+                String val;
+                if (rest.startsWith("\"") && rest.indexOf('"', 1) > 0) {
+                    val = rest.substring(1, rest.indexOf('"', 1));
+                } else if (rest.startsWith("'") && rest.indexOf('\'', 1) > 0) {
+                    val = rest.substring(1, rest.indexOf('\'', 1));
+                } else {
+                    int nextFlag = rest.indexOf(" --");
+                    val = nextFlag > 0 ? rest.substring(0, nextFlag).trim() : rest.trim();
+                }
+                if (val.equals(expectedProfile)) return true;
+            }
+            idx = argsLine.indexOf("--user-data-dir=", idx + 16);
+        }
+        return false;
+    }
+
+    record PosixBrowserIdentity(long pid, String lstart, String commandLine) {}
+
     /** Called by a separate watchdog only while no send is in flight. Never enumerate by window title. */
     public void abortOwnedBrowserForStall() {
-        // Windows ProcessHandle does not expose Chrome arguments on this machine. CIM does.
+        if (!BackgroundBrowserController.isWindows()) {
+            abortOwnedBrowserPosix();
+            return;
+        }
+        // Windows ProcessHandle does not expose Chrome/Edge arguments on this machine. CIM does.
         String profile=USER_DATA_DIR.toAbsolutePath().normalize().toString().replace("'","''");
         String script="$ErrorActionPreference='Stop';$profile='"+profile+"';"
-                +"$owned=@(Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object {"
-                +"$line=$_.CommandLine;$match=[regex]::Match($line,'(?:^|\\s)(?:\"--user-data-dir=([^\"]+)\"|--user-data-dir=\"([^\"]+)\"|--user-data-dir=([^\\s\"]+))');"
+                +"$owned=@(Get-CimInstance Win32_Process -Filter \"Name='chrome.exe' OR Name='msedge.exe' OR Name='chromium.exe'\" | Where-Object {"
+                +"$line=[string]$_.CommandLine;$match=[regex]::Match($line,'(?:^|\\s)(?:\"--user-data-dir=([^\"]+)\"|--user-data-dir=\"([^\"]+)\"|--user-data-dir=([^\\s\"]+))');"
                 +"$value=($match.Groups[1].Value+$match.Groups[2].Value+$match.Groups[3].Value);"
-                +"$match.Success -and $value -eq $profile -and $line -notmatch '(?:^|\\s)--type=' });"
+                +"$match.Success -and $value -ieq $profile -and $line -notmatch '(?:^|\\s)--type=' });"
                 +"if($owned.Count -ne 1){throw 'Browser identity is not unique'};"
                 +"$target=$owned[0];$again=Get-CimInstance Win32_Process -Filter ('ProcessId='+$target.ProcessId);"
                 +"if($again.CreationDate -ne $target.CreationDate -or $again.CommandLine -cne $target.CommandLine){throw 'Browser identity changed'};"
-                +"Stop-Process -Id $target.ProcessId -Force -ErrorAction Stop";
+                +"& taskkill.exe /PID $target.ProcessId /T /F | Out-Null;"
+                +"for($i=0;$i -lt 15;$i++){if(-not (Get-Process -Id $target.ProcessId -ErrorAction SilentlyContinue)){break};Start-Sleep -Milliseconds 200}";
         try {
             String encoded=java.util.Base64.getEncoder().encodeToString(script.getBytes(java.nio.charset.StandardCharsets.UTF_16LE));
-            Process helper=new ProcessBuilder("powershell.exe","-NoProfile","-NonInteractive","-EncodedCommand",encoded)
+            String windir=System.getenv("WINDIR");
+            String psExe=windir==null||windir.isBlank()?"powershell.exe":Path.of(windir,"System32","WindowsPowerShell","v1.0","powershell.exe").toString();
+            Process helper=new ProcessBuilder(psExe,"-NoProfile","-NonInteractive","-EncodedCommand",encoded)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            if(!helper.waitFor(10,java.util.concurrent.TimeUnit.SECONDS)){helper.destroyForcibly();throw new IllegalStateException("本平台浏览器身份检查超时，未扩大结束范围");}
+            if(!helper.waitFor(12,java.util.concurrent.TimeUnit.SECONDS)){helper.destroyForcibly();throw new IllegalStateException("本平台浏览器身份检查超时，未扩大结束范围");}
             if(helper.exitValue()!=0)throw new IllegalStateException("无法唯一核实本平台浏览器身份，未结束其他进程");
         }catch(java.io.IOException e){throw new IllegalStateException("无法检查本平台浏览器进程",e);}
         catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException("浏览器恢复已取消",e);}
         browserClosed=true;
+    }
+
+    private void abortOwnedBrowserPosix() {
+        try {
+            String psFirst = runPosixCommand(List.of("ps", "-axo", "pid=,lstart=,args="), 8);
+            PosixBrowserIdentity target = selectUniquePosixBrowser(psFirst, USER_DATA_DIR);
+            if (target == null) throw new IllegalStateException("无法唯一核实本平台浏览器身份，未结束其他进程");
+            String psAgain = runPosixCommand(List.of("ps", "-p", String.valueOf(target.pid()), "-o", "pid=,lstart=,args="), 5);
+            PosixBrowserIdentity verified = selectUniquePosixBrowser(psAgain, USER_DATA_DIR);
+            if (verified == null || verified.pid() != target.pid() || !verified.lstart().equals(target.lstart())) {
+                throw new IllegalStateException("浏览器进程身份已变化，未结束其他进程");
+            }
+            ProcessHandle.of(target.pid()).ifPresent(handle -> {
+                handle.descendants().forEach(ProcessHandle::destroyForcibly);
+                handle.destroyForcibly();
+                try { handle.onExit().get(3, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (Exception ignored) {}
+            });
+            browserClosed = true;
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("无法检查本平台浏览器进程", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("浏览器恢复已取消", e);
+        }
+    }
+
+    private static String runPosixCommand(List<String> cmd, int timeoutSeconds) throws java.io.IOException, InterruptedException {
+        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true);
+        pb.environment().put("LC_ALL", "C");
+        Process p = pb.start();
+        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+        Thread reader = new Thread(() -> {
+            try (var in = p.getInputStream()) { in.transferTo(buf); } catch (Exception ignored) {}
+        }, "posix-ps-reader");
+        reader.setDaemon(true);
+        reader.start();
+        if (!p.waitFor(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)) {
+            p.destroyForcibly();
+            throw new IllegalStateException("本平台浏览器身份检查超时，未扩大结束范围");
+        }
+        reader.join(1000);
+        return buf.toString(java.nio.charset.StandardCharsets.UTF_8);
     }
     public boolean isInitialized() {
         return playwright != null && context != null && bossPage != null && !browserClosed;
@@ -1976,12 +2088,13 @@ public class PlaywrightManager {
         log.warn("浏览器不可用（已关闭或未初始化），正在重新初始化...");
         if(backgroundWindows!=null){backgroundWindows.close();backgroundWindows=null;}
         // 旧对象已经失效，先清干净再重建，避免 init() 里的 isInitialized() 短路
-        try {
-            if (playwright != null) {
-                playwright.close();
-            }
-        } catch (Exception ignored) {
-            // 浏览器已经没了，关闭失败很正常
+        Playwright oldPlaywright = playwright;
+        if (oldPlaywright != null) {
+            try {
+                runOnPlaywright(() -> {
+                    try { oldPlaywright.close(); } catch (Exception ignored) {}
+                });
+            } catch (Exception ignored) {}
         }
         playwright = null;
         context = null;

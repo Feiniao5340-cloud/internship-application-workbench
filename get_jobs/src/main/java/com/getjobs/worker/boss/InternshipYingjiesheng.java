@@ -116,18 +116,19 @@ public class InternshipYingjiesheng extends InternshipNativeSites {
         if(!job.optString("siteAdapter").equals(ADAPTER)||url.isBlank())throw new IllegalStateException("不是当前应届生已审核岗位，未提交");
         p.navigate(url);check(p);for(int n=0;n<30&&!loggedIn(p);n++)p.waitForTimeout(200);
         if(!loggedIn(p)||!same(job,readJob(p,url)))throw new IllegalStateException("应届生登录或岗位信息变化，未提交");
-        if(submitted(p)){entry.put("status","complete").put("nativeResumeConfirmed",true).put("alreadySubmittedOnPlatform",true);store.save(id,entry);return false;}
-        var buttons=p.locator(".detail-title-right .delivery-btn:visible").all().stream().filter(l->l.innerText().trim().equals("立即申请")).toList();
+        var buttons=p.locator(".detail-title-right .delivery-btn:visible").all().stream().filter(l->l.isEnabled()&&(l.innerText().trim().matches("立即申请|再次申请|重新申请")||l.innerText().trim().matches("已申请|已投递")&&activeSubmissionControl(l))).toList();
+        if(submitted(p)&&buttons.isEmpty()){entry.put("status","complete").put("nativeResumeConfirmed",true).put("alreadySubmittedOnPlatform",true);store.save(id,entry);return false;}
         if(buttons.size()!=1)throw new IllegalStateException("应届生岗位申请入口不唯一，未提交");
         if(stopped.getAsBoolean())return false;
+        boolean oldButton=buttons.getFirst().innerText().trim().matches("已申请|已投递");long noticeBaseline=successNotices(p);
         entry.put("status","native_attempted").put("nativeAttemptAt",java.time.Instant.now().toString());store.save(id,entry);buttons.getFirst().click();
         for(int n=0;n<60;n++){
             check(p);if(!url.equals(jobUrl(p.url())))throw new IllegalStateException("应届生申请转往其他页面，未确认投递成功，未重新申请");
-            if(submitted(p)){
+            if(buttons.getFirst().isVisible()&&buttons.getFirst().innerText().trim().matches("已申请|已投递|申请成功|投递成功")&&(!oldButton||successNotices(p)>noticeBaseline)){
                 Page receipt=BackgroundBrowserPages.create(p.context());
                 try{receipt.navigate(url);if(!loggedIn(receipt)||!same(job,readJob(receipt,url))||!submitted(receipt))throw new IllegalStateException("应届生申请状态未在重新打开岗位后保持，未确认投递成功");}
                 finally{receipt.close();}
-                entry.put("status","complete").put("nativeResumeConfirmed",true).put("nativeReceiptSource","yingjiesheng-job-applied-state").put("nativeReceiptAt",java.time.Instant.now().toString());store.save(id,entry);
+                entry.remove("alreadySubmittedOnPlatform");entry.put("status","complete").put("nativeResumeConfirmed",true).put("nativeReceiptSource","yingjiesheng-job-applied-state").put("nativeReceiptAt",java.time.Instant.now().toString());store.save(id,entry);
                 store.updateSchedule(s->s.put("nativeAcceptance",new JSONObject().put("adapter",ADAPTER).put("liveSubmissionVerified",true).put("automationVerified",true).put("recordId",id).put("at",java.time.Instant.now().toString()).put("source","yingjiesheng-job-applied-state")));
                 return true;
             }

@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "com.getjobs"
-version = "2.1.0"
+version = providers.gradleProperty("appVersion").orElse("2.3.0").get()
 
 java {
     toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
@@ -35,13 +35,13 @@ dependencies {
     // 不在 BOM 中的依赖（写版本）
     // 1.62.0 是为了和 patchright-core 1.62.1 对齐（见 installPatchrightDriver 任务）。
     // 不要降到 1.51：patchright-core 1.51.3 的 locator.count() 是坏的（_progress is not defined）
-    implementation("com.microsoft.playwright:playwright:1.62.0")
+    // 排除 193MB 的官方 driver-bundle：本项目统一通过 -Dplaywright.cli.dir 使用外置 patchright-driver。
+    implementation("com.microsoft.playwright:playwright:1.62.0") {
+        exclude(group = "com.microsoft.playwright", module = "driver-bundle")
+    }
     implementation(files("third-party/jna/jna-5.17.0.jar"))
     implementation("com.baomidou:mybatis-plus-spring-boot3-starter:3.5.9")
     implementation("org.xerial:sqlite-jdbc:3.45.1.0")
-    // 代码生成器（MyBatis-Plus Generator + Freemarker 模板）
-    implementation("com.baomidou:mybatis-plus-generator:3.5.9")
-    implementation("org.freemarker:freemarker:2.3.32")
     implementation("org.json:json:20231013")
     implementation("io.github.cdimascio:dotenv-java:2.2.0")
     implementation("jakarta.annotation:jakarta.annotation-api:2.1.1")
@@ -50,25 +50,21 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
-    // Lombok：两行不是重复声明，两个配置各管一段，缺一不可
-    //   compileOnly         -> 只在编译期可见，不进运行时 classpath、不打进 jar
-    //   annotationProcessor -> 注解处理器，@Data/@Slf4j 这些代码是它生成的
-    // 少了 compileOnly，src/main 里的 import lombok.* 会全部编译失败；
-    // 少了 annotationProcessor，编译能过但生成的方法不存在，留到运行时才炸。
-    // 版本号提成变量，避免两行各写一遍、日后升级漏改。
+    // Lombok：compileOnly 仅编译期可见，annotationProcessor 负责生成 getter/setter/log。
     val lombok = "org.projectlombok:lombok:1.18.42"
     compileOnly(lombok)
     annotationProcessor(lombok)
-
-    // 本工程没有 src/test，测试相关依赖（spring-boot-starter-test、junit-platform-launcher、
-    // lombok 的 test 配置）和 tasks.test 的 useJUnitPlatform() 已一并移除。
-    // 以后要加 Java 测试，把它们连同 src/test 一起加回来。
 }
 
 tasks.test {
     useJUnitPlatform()
     providers.gradleProperty("testBrowser").orNull?.let { systemProperty("internship.test-browser", it) }
-    providers.gradleProperty("testDriver").orNull?.let { systemProperty("playwright.cli.dir", it) }
+    val explicitDriver = providers.gradleProperty("testDriver").orNull
+    if (explicitDriver != null) {
+        systemProperty("playwright.cli.dir", explicitDriver)
+    } else if (patchrightDriverDir.get().asFile.resolve("package/cli.js").isFile) {
+        systemProperty("playwright.cli.dir", patchrightDriverDir.get().asFile.absolutePath)
+    }
     System.getenv("PLAYWRIGHT_NODEJS_PATH")?.let { environment("PLAYWRIGHT_NODEJS_PATH", it) }
 }
 
@@ -252,12 +248,10 @@ val buildFrontend = tasks.register("buildFrontend") {
     }
 }
 
-// 打包时也要把管理页面带进 jar：dist 在 src/main/resources 下，由 processResources 收集
+// 独立工作台采用原生静态页 parallel.html，排除旧版 Next.js dist 与上游无关素材，确保本地与 CI 产物一致。
 tasks.named<ProcessResources>("processResources") {
-    dependsOn(buildFrontend)
-    // 旧版要求用户把个人简历放进 src/main/resources；即使被 Git 忽略，它仍会被打进 JAR。
-    // 新版改为运行时上传，因此明确排除旧文件，避免个人简历随安装包泄露。
-    exclude("resume", "resume.*")
+    includeEmptyDirs = false
+    exclude("resume", "resume.*", "dist", "dist/**", "images/aliPay.jpg", "images/wechatpay.jpg", "images/companyWechat.png", "xpathHelper.crx")
 }
 
 // 正确地配置 BootRun（注意类型是 BootRun）

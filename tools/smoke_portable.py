@@ -36,9 +36,11 @@ def main(package,browser):
         with urllib.request.urlopen(f'http://127.0.0.1:{port}/parallel.html',timeout=10) as response:
             html=response.read().decode('utf-8');assert 'autoConfirmReview' in html and 'uploadResumeImage' in html and '首次使用' in html
         assert state['distribution']=='portable-preview' and not state['schedule']['enabled']
+        assert state['jobType']=='intern' and 'scheduleConfig' in state
         assert not profile['confirmed'] and not profile['autoConfirmReview'] and profile['resumeText']==''
         assert profile['shixisengDays']==0 and profile['shixisengPeriod']=='' and profile['shixisengResumeType']==''
-        assert all(not p['config']['enabled'] and not p['config']['sendEnabled'] and not p['config']['resumeReady'] and not p['liveVerified'] and p['effectiveMode']=='scan' for p in state['platforms'])
+        assert all(not p['config']['enabled'] and not p['config']['sendEnabled'] and not p['config']['resumeReady'] and not p['liveVerified'] and p['effectiveMode']=='scan' and p['browserMode']=='headless' for p in state['platforms'])
+        daily=request(port,'daily-report');assert 'markdown' in daily and daily['jobType']=='intern'
         before=json.loads((target/'logs/process.json').read_text(encoding='utf-8-sig'))['pid']
         subprocess.run(ps+['-File',str(target/'启动工作台.ps1'),'-NoBrowser','-NoSetup'],check=True,capture_output=True,timeout=15)
         assert json.loads((target/'logs/process.json').read_text(encoding='utf-8-sig'))['pid']==before

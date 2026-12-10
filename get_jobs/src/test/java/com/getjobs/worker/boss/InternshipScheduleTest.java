@@ -16,8 +16,8 @@ class InternshipScheduleTest {
     @BeforeEach void init() {
         store=new InternshipStore(directory);runner=mock(InternshipRunner.class);
         schedule=new InternshipSchedule(store,runner);
-        store.saveSettings(InternshipPolicy.defaults().put("confirmed",true).put("greeting","你好").put("resumeText","产品经历").put("targetDirections","库存分析实习")
-                .put("keywords",new JSONArray().put("库存分析实习")));
+        store.saveSettings(InternshipPolicy.defaults().put("confirmed",true).put("greeting","你好").put("resumeText","产品经历").put("targetDirections","产品实习")
+                .put("keywords",new JSONArray().put("产品实习")));
         time("2026-10-19T06:00:00");schedule.setEnabled(true);
     }
     void time(String local) {schedule.clock=Clock.fixed(LocalDateTime.parse(local).atZone(InternshipSchedule.ZONE).toInstant(),ZoneOffset.UTC);}
@@ -125,7 +125,7 @@ class InternshipScheduleTest {
         assertFalse(InternshipPolicy.dailyCommunicationLimit("今日推荐，日薪上限300元"));
         assertTrue(InternshipPolicy.dailyCommunicationLimit("今日\n投递次数\n已达上限"));
         assertTrue(InternshipPolicy.dailyCommunicationLimit("您今日沟通额度已用尽，请明天再来"));
-        assertFalse(InternshipPolicy.dailyCommunicationLimit("立即投递\n职位描述\n数据分析师\n客户公司人数\n20-99人\n公司介绍\n致力达到国际领先水准"));
+        assertFalse(InternshipPolicy.dailyCommunicationLimit("立即投递\n职位描述\n产品经理\n客户公司人数\n20-99人\n公司介绍\n致力达到国际领先水准"));
         assertFalse(InternshipPolicy.dailyCommunicationLimit("今日推荐\n立即投递\n薪资上限300元"));
         assertFalse(InternshipPolicy.dailyCommunicationLimit("岗位投递人数达到200人"));
     }

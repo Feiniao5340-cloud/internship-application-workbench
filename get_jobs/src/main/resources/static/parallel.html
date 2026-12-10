@@ -1,48 +1,1152 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>实习投递工作台</title>
-<style>*{box-sizing:border-box}body{font:16px/1.65 system-ui,sans-serif;background:#f3f6f8;color:#263548;margin:0}main{max-width:1260px;margin:30px auto;padding:0 22px}h1,h2,h3{margin:0 0 12px}section,.card{background:white;border:1px solid #dbe3eb;border-radius:12px;padding:22px;margin:20px 0}.banner{background:#fff2cf;padding:16px;border:1px solid #e0c777;border-radius:8px;white-space:pre-wrap}.muted{color:#65778a}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}.card{margin:0}.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}label{display:block;margin:10px 0 4px;font-weight:600}input,textarea,select,button{font:inherit}input,textarea,select{padding:9px;width:100%;border:1px solid #b9c7d3;border-radius:6px}textarea{min-height:85px}#resumeText{min-height:160px}button{background:#225c88;color:white;border:0;border-radius:6px;padding:9px 13px;margin:12px 8px 0 0;cursor:pointer}button:disabled{opacity:.4;cursor:not-allowed}.check{font-weight:400;display:flex;gap:8px;align-items:center}.check input{width:auto}.status{padding:10px;background:#edf3f8;white-space:pre-wrap}.error{color:#9a2c25}article{border-top:1px solid #dbe3eb;margin-top:14px;padding-top:14px}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#225c88}table{width:100%;border-collapse:collapse}td,th{padding:10px;text-align:left;border-bottom:1px solid #e2e7ec}</style>
-<main><h1>实习投递工作台</h1><p class="muted">三个平台可同时运行。个人资料、登录和记录仅保存在自己的电脑。首次使用先完成下方配置，再试筛选。</p><div id="banner" class="banner">正在连接工作台…</div><p id="notice" role="status"></p>
-<section><h2>首次使用</h2><ol><li>双击文件夹中的“配置模型”，选择自己的Codex账号或模型API。修改模型配置后重启工作台。</li><li>填写并保存下面的个人简历事实、偏好和招呼语。</li><li>BOSS用户上传图片简历，其他平台在网站上传并核对站内简历。</li><li>在平台卡片登录，先进行只筛选轮次，核对结果后手动试投一条。</li><li>单条投递成功后，按需开启平台自动投递和每日定时。</li></ol><button id="testModel">测试模型连接</button><p id="modelCheckResult" role="status"></p><label for="resumeImageFile">BOSS图片简历（PNG/JPG/GIF，最大10MB）</label><input id="resumeImageFile" type="file" accept="image/png,image/jpeg,image/gif"><button id="uploadResumeImage">保存图片简历</button><p id="resumeImageStatus" role="status"></p></section><section><h2>共同求职资料</h2><p class="muted">保存后在各平台下一轮生效，当前轮继续使用启动时的资料快照。个人资料不会通过本页面传给招聘网站，投递仅使用各平台已核对的简历。</p>
-<section><h2>共同求职资料</h2><p class="muted">保存后在各平台下一轮生效，当前轮继续使用启动时的资料快照。个人资料不会通过本页面传给招聘网站，投递仅使用各平台已核对的简历。</p>
-<label for="resumeText">简历事实</label><textarea id="resumeText"></textarea><div class="grid"><div><label for="targetDirections">选择方向与含义</label><textarea id="targetDirections"></textarea></div><div><label for="excludedDirections">排除方向与关键词含义</label><textarea id="excludedDirections"></textarea></div><div><label for="constraintsText">城市、出勤、实习时长等条件</label><textarea id="constraintsText"></textarea></div><div><label for="cities">允许城市（每行一个）</label><textarea id="cities"></textarea></div></div><div class="fields"><div><label for="minDailySalary">最低日薪下限（元/天）</label><input id="minDailySalary" type="number" min="0"></div><div><label for="greeting">BOSS固定招呼语</label><input id="greeting"></div></div><label class="check"><input id="autoConfirmReview" type="checkbox">允许定时任务自动确认“待确认”岗位并投递（默认关闭，硬性排除仍执行）</label><div class="fields"><div><label for="shixisengArrival">实习僧到岗时间</label><select id="shixisengArrival"><option value="">请选择</option><option value="一周内">一周内</option><option value="两周内">两周内</option><option value="1个月内">1个月内</option><option value="3个月内">3个月内</option></select></div><div><label for="shixisengDays">实习僧每周出勤天数</label><input id="shixisengDays" type="number" min="1" max="6"></div><div><label for="shixisengPeriod">实习僧实习时长</label><select id="shixisengPeriod"><option value="">请选择</option><option>3个月以内</option><option>3-6个月</option><option>6个月以上</option></select></div><div><label for="shixisengResumeType">实习僧简历类型</label><select id="shixisengResumeType"><option value="">请选择</option><option value="">请选择</option><option value="attachment">附件简历</option><option value="online">在线简历</option></select></div></div><label class="check"><input id="confirmed" type="checkbox">我已核对以上资料与偏好</label><button id="saveProfile">保存共同资料</button><p id="profileStatus" role="status"></p></section>
-<section><h2>运行安排</h2><p id="schedulePlan">每天北京时间07:00—17:00，三平台独立连续运行，首页推荐与关键词搜索逐轮交替，每轮结束即接下一轮，互不等待。每轮读取和投递上限可在平台卡片中设置，无固定岗位间隔及刷新轮数限制；不评分排序，符合条件及经用户授权且通过硬性检查的待确认岗位直接投递。三平台当天已确认有效投递合计超过200份后停止新增发送，已开始的发送安全完成；不平均分配、不预占总量名额，允许超过200份。</p><p>BOSS额外保护：每个列表入口每轮只访问一次，无新增则结束该入口；列表访问至少间隔60秒、详情操作至少10秒、发送尝试至少90秒且每滚动小时最多40次，正常轮次后休息至少10分钟。访问受限或操作频繁时停止自动调度，等待人工确认；这些本机限制不代表网站承诺的安全阈值。</p><p>同一平台按北京时间当天去重；同公司、同岗位允许跨平台投递。应届生实习和拉勾已停用，历史投递记录保留。</p><button id="enableSchedule">启用每日定时</button><button id="disableSchedule">停用每日定时</button><button id="pauseAll">全部暂停</button><p id="scheduleStatus" class="status"></p><p id="modelStatus" class="muted"></p></section>
-<section><h2>平台进度与设置</h2><p>面议或未明示计薪周期的岗位直接排除；明确日薪按区间下限至少200元判断。当天已判不符合的岗位在列表未变化、偏好一致时短期复用结果；入口没有新岗位则切换或休息，不反复刷新首页。</p><div id="platforms" class="grid"></div></section>
-<section><h2>轮次与筛选结果</h2><div class="fields"><div><label for="recordPlatform">招聘平台</label><select id="recordPlatform"></select></div><div><label for="recordRound">查看轮次</label><select id="recordRound"><option value="">当前候选记录</option></select></div></div><button id="refresh">刷新记录</button><p id="summary" class="status"></p><div id="records"></div></section>
-<section><h2>异常与等待记录</h2><p class="muted">这里保留各平台失败、超时与上限原因。开发版不会把生产记录重置或重新发送。</p><div id="events"></div></section></main>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>求职投递工作台</title>
+<style>
+*{box-sizing:border-box}
+body{font:15px/1.65 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f3f6f8;color:#263548;margin:0}
+main{max-width:1260px;margin:28px auto 64px;padding:0 22px}
+h1,h2,h3{margin:0 0 12px}
+.top-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
+.top-bar h1{margin:0;font-size:26px}
+.mode-switch{display:inline-flex;align-items:center;gap:4px;background:#e4ecf3;padding:4px;border-radius:10px;border:1px solid #cbd7e2}
+.mode-switch .mode-btn{margin:0;padding:7px 16px;border-radius:7px;background:transparent;color:#395067;font-weight:600;font-size:15px;border:0;transition:background .15s,color .15s}
+.mode-switch .mode-btn:hover{background:#d7e3ee}
+.mode-switch .mode-btn.active{background:#225c88;color:#fff;box-shadow:0 1px 3px rgba(18,52,77,.25)}
+.checklist{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:13px;background:#eef3f7;color:#4a5d70;border:1px solid #d4dfe9}
+.pill.ok{background:#e7f6ee;color:#1e6241;border-color:#b7dfc9}
+.pill.warn{background:#fff4d9;color:#7a5608;border-color:#e6cc86}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;margin-right:6px;vertical-align:middle}
+.badge-apply{background:#e3f5ec;color:#1b633f}
+.badge-review{background:#fff3d4;color:#825a06}
+.badge-skip{background:#eef1f4;color:#5a6b7c}
+.badge-warn{background:#fdebe8;color:#9a2c25}
+.card.mode-paused{opacity:.72;background:#f8fafc}
+section,.card{background:white;border:1px solid #dbe3eb;border-radius:12px;padding:22px;margin:18px 0}
+.banner{background:#fff2cf;padding:15px 16px;border:1px solid #e0c777;border-radius:8px;white-space:pre-wrap;font-size:14px}
+.muted{color:#65778a;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+.card{margin:0}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;align-items:end}
+.fields>div{display:flex;flex-direction:column;justify-content:flex-end}
+label{display:block;margin:10px 0 4px;font-weight:600;font-size:14px}
+.fields label{margin-top:6px}
+input,textarea,select,button{font:inherit}
+input,textarea,select{padding:8px 10px;width:100%;border:1px solid #b9c7d3;border-radius:6px;background:#fff}
+textarea{min-height:84px;resize:vertical}
+#resumeText{min-height:160px}
+button{background:#225c88;color:white;border:0;border-radius:6px;padding:8px 14px;margin:10px 8px 0 0;cursor:pointer;font-size:14px}
+button.secondary{background:#eef3f7;color:#263548;border:1px solid #c3d0dc}
+button.warn{background:#b84233;color:white}
+button.ok{background:#24744e;color:white}
+button:disabled{opacity:.42;cursor:not-allowed}
+.inline-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
+.inline-row input[type=file]{width:auto;max-width:340px;padding:6px}
+.inline-row button{margin:0}
+.card-actions{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.btn-row-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn-row-3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.card-actions button{margin:0;width:100%;padding:8px 10px;font-size:14px}
+.check{font-weight:400;display:flex;gap:8px;align-items:center;cursor:pointer}
+.check input{width:auto;margin:0}
+.days{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.days label{margin:0;font-weight:400;display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border:1px solid #cdd8e2;border-radius:6px;background:#f8fafc;cursor:pointer}
+.days input{width:auto;margin:0}
+.hidden{display:none!important}
+.status{padding:10px 12px;background:#edf3f8;border-radius:6px;white-space:pre-wrap;font-size:14px}
+.error{color:#9a2c25}
+.hint-inline{font-size:13px;color:#7a5608;margin-left:6px}
+.field-tip{display:block;font-size:12.5px;color:#6b7d8f;margin:0 0 5px;line-height:1.45}
+.thumb-wrap{margin-top:10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.thumb-wrap img{max-height:110px;max-width:220px;border:1px solid #cbd7e2;border-radius:6px;background:#fff;cursor:pointer}
+article{border-top:1px solid #dbe3eb;margin-top:14px;padding-top:14px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;border:1px solid #e2e7ec;border-radius:8px;padding:14px;font-size:13px;max-height:420px;overflow:auto}
+a{color:#225c88}
+#toast{position:fixed;right:20px;bottom:20px;max-width:420px;padding:12px 16px;border-radius:8px;background:#22384c;color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.22);z-index:999;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1;pointer-events:auto}
+#toast.err{background:#9a2c25}
+</style>
+</head>
+<body>
+<main>
+  <div class="top-bar">
+    <h1 id="pageTitle">求职投递工作台</h1>
+    <div id="jobTypeBar" class="mode-switch" role="group" aria-label="求职类型模式切换">
+      <button type="button" class="mode-btn active" data-mode="intern">实习</button>
+      <button type="button" class="mode-btn" data-mode="campus_fulltime">校招全职</button>
+      <button type="button" class="mode-btn" data-mode="social_fulltime">社招全职</button>
+    </div>
+  </div>
+  <p id="modeHint" class="muted">当前为实习模式：按日薪筛选，启用 BOSS、实习僧、智联三平台。个人资料、登录、模型配置和记录仅保存在本机。</p>
+  <div id="banner" class="banner">正在连接工作台…</div>
+  <p id="notice" role="status"></p>
+
+  <section>
+    <h2>首次使用与模型设置</h2>
+    <div id="readinessBar" class="checklist"></div>
+    <p class="muted">支持任意兼容 API 或无 API 的本机订阅 CLI（Antigravity / Claude / Gemini / Codex / 自定义命令），保存即热切换，无需重启。</p>
+    <div class="fields">
+      <div>
+        <label for="modelProvider">模型接入方式</label>
+        <select id="modelProvider">
+          <option value="antigravity">Antigravity CLI（本机订阅直连，无需 API）</option>
+          <option value="api">通用模型 API（OpenAI兼容 / Anthropic / Gemini / 本地Ollama或代理）</option>
+          <option value="claude">Claude Code CLI（本机订阅直连，无需 API）</option>
+          <option value="gemini">Gemini CLI（本机订阅直连，无需 API）</option>
+          <option value="codex">Codex CLI（本机订阅直连，无需 API）</option>
+          <option value="custom-cli">自定义本地 CLI 命令（任意无 API 订阅工具）</option>
+        </select>
+      </div>
+      <div>
+        <label for="modelNameInput">模型名称（可下拉点选，也可直接输入）</label>
+        <input id="modelNameInput" placeholder="例如 deepseek-chat / gpt-4o-mini / claude-sonnet">
+      </div>
+    </div>
+    <div class="fields">
+      <div>
+        <label for="modelSelect">可用模型下拉（点选自动填入）</label>
+        <select id="modelSelect"><option value="">点击“拉取可用模型列表”获取选项</option></select>
+      </div>
+      <div style="display:flex;align-items:flex-end">
+        <button id="fetchModelOptions" class="secondary" type="button">拉取可用模型列表</button>
+      </div>
+    </div>
+    <p id="modelOptionsNote" class="muted"></p>
+    <div id="apiFields" class="fields hidden">
+      <div>
+        <label for="modelApiBase">API 地址（支持 /v1、/responses、/messages、:generateContent 或本机代理）</label>
+        <input id="modelApiBase" placeholder="https://api.openai.com/v1 或 http://127.0.0.1:11434/v1">
+      </div>
+      <div>
+        <label for="modelApiKey">API 密钥（仅本机加密保存；已保存时留空保留；本机 HTTP 可留空）</label>
+        <input id="modelApiKey" type="password" autocomplete="off" placeholder="留空则保留已保存密钥">
+      </div>
+    </div>
+    <div id="cliFields" class="fields hidden">
+      <div>
+        <label for="modelCliPath">本地 CLI 程序路径或命令名（内置 CLI 留空自动检测）</label>
+        <input id="modelCliPath" placeholder="留空自动检测，或填完整可执行路径">
+      </div>
+      <div>
+        <label for="modelCliArgs">自定义 CLI 参数模板（可选；支持 {model} {prompt_file} {schema_file} {output_file}）</label>
+        <input id="modelCliArgs" placeholder="内置 CLI 留空使用官方最佳参数；自定义工具可留空走 stdin/stdout">
+      </div>
+    </div>
+    <p id="modelCliDetect" class="muted"></p>
+    <div>
+      <button id="saveModelConfig" type="button">保存并立即切换模型</button>
+      <button id="testModel" type="button">测试模型连接</button>
+      <button id="clearApiKeyBtn" class="secondary hidden" type="button">清除已保存密钥</button>
+    </div>
+    <p id="modelConfigStatus" role="status"></p>
+    <p id="modelCheckResult" role="status"></p>
+
+    <hr style="border:0;border-top:1px solid #e2e7ec;margin:18px 0">
+    <label for="resumeImageFile">BOSS 图片简历（PNG/JPG/GIF，最大 10MB）</label>
+    <div class="inline-row">
+      <input id="resumeImageFile" type="file" accept="image/png,image/jpeg,image/gif">
+      <button id="uploadResumeImage" type="button">保存图片简历</button>
+      <button id="deleteResumeImage" class="secondary hidden" type="button">删除图片</button>
+    </div>
+    <p id="resumeImageStatus" class="muted" role="status"></p>
+    <div id="resumeImagePreviewWrap" class="thumb-wrap hidden">
+      <img id="resumeImagePreview" alt="BOSS图片简历预览" title="点击新标签查看大图">
+      <span id="resumeImageMeta" class="muted"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>共同求职资料</h2>
+    <p class="muted">三种求职模式各自独立记忆方向、约束、招呼语、薪资下限与平台搜索关键词，切换模式不会互相覆盖。个人资料仅保存在本机，投递使用各平台站内或已上传简历。</p>
+    <div class="inline-row" style="margin-bottom:6px">
+      <label for="resumeFileImport" style="margin:0">从本地文件导入简历文本（PDF / DOCX / TXT / MD）</label>
+      <input id="resumeFileImport" type="file" accept=".pdf,.docx,.txt,.md">
+      <button id="importResumeBtn" class="secondary" type="button">本地提取文本</button>
+    </div>
+    <p id="resumeImportStatus" class="muted" role="status"></p>
+    <label for="resumeText">简历事实</label>
+    <small class="field-tip">仅用于本机模型对照 JD 核对真实经历，不会发送到招聘网站。可点上方按钮直接导入 PDF/DOCX，或按“学历 + 项目/实习经历 + 技能工具”格式粘贴。</small>
+    <textarea id="resumeText" placeholder="示例（虚构，请替换为你自己的真实经历）：&#10;学历：某大学 2026 届硕士 / 本科，专业方向&#10;经历：1. 曾参与某数据看板与需求梳理项目，负责整理用户访谈与原型文档；2. 熟悉 Excel、SQL 与基础数据分析&#10;说明：只写简历中真实存在的事实，模型会严格按此核对，不虚构经历。"></textarea>
+    <div class="grid">
+      <div>
+        <label for="targetDirections">选择方向与含义</label>
+        <small class="field-tip">写清你想投哪些岗位方向，以及你接受的工作内容边界，模型会据此判断是否符合。</small>
+        <textarea id="targetDirections" placeholder="示例：数据分析实习、商业分析实习、AI 应用产品实习（侧重需求调研、数据分析或原型整理，不限具体行业）。"></textarea>
+      </div>
+      <div>
+        <label for="excludedDirections">排除方向与关键词含义</label>
+        <small class="field-tip">写清绝对不投的职责或硬性门槛（如纯电销、必须写底层代码、英语作为工作语言等），命中直接跳过。</small>
+        <textarea id="excludedDirections" placeholder="示例：排除纯电话销售、纯行政前台、必须独立编写 C++/Java 后端代码的研发岗、要求英语作为日常工作语言的岗位。"></textarea>
+      </div>
+      <div>
+        <label id="constraintsLabel" for="constraintsText">城市、出勤、实习时长等条件</label>
+        <small class="field-tip" id="constraintsTip">写清你的个人硬条件（实习填每周可出勤天数、可持续月数、最快到岗时间；全职填毕业年份/工作年限/办公方式等）。</small>
+        <textarea id="constraintsText" placeholder="示例：每周可出勤 4-5 天，可连续实习 3-6 个月，一周内可到岗，接受线下或混合办公。"></textarea>
+      </div>
+      <div>
+        <label for="cities">允许城市（每行一个，留空不限）</label>
+        <small class="field-tip">只投这些城市的岗位；不限制城市可以留空。</small>
+        <textarea id="cities" placeholder="每行填一个城市，例如：&#10;北京&#10;上海&#10;杭州"></textarea>
+      </div>
+      <div>
+        <label for="companyBlacklist">公司黑名单（每行一个，命中直接跳过）</label>
+        <small class="field-tip">岗位所属公司名包含以下任意词时直接跳过，不消耗模型判断；不需要可留空。</small>
+        <textarea id="companyBlacklist" placeholder="每行填一个公司名关键词，例如：&#10;某某外包公司"></textarea>
+      </div>
+    </div>
+    <div class="fields">
+      <div id="minDailySalaryWrap"><label for="minDailySalary">最低日薪下限（元/天，0 不限）</label><input id="minDailySalary" type="number" min="0" max="10000" placeholder="例如：200（按区间下限判断）"></div>
+      <div id="minMonthlySalaryWrap" class="hidden"><label for="minMonthlySalaryK">最低月薪下限（K/月，0 不限）</label><input id="minMonthlySalaryK" type="number" min="0" max="200" placeholder="例如：15（单位：千元/月）"></div>
+      <div id="maxCompanyCapWrap" class="hidden"><label for="maxCompanyApplicationsPerDay">同公司每日最多投递（0 不限）</label><input id="maxCompanyApplicationsPerDay" type="number" min="0" max="50" placeholder="例如：2（防止对同一公司刷屏）"></div>
+      <div><label for="greeting">BOSS 固定招呼语</label><input id="greeting" placeholder="示例：您好，我对贵司实习岗位很感兴趣，每周可出勤4-5天、可实习3-6个月，期待沟通！"></div>
+    </div>
+    <label id="allowNegotiableWrap" class="check hidden"><input id="allowNegotiableSalary" type="checkbox">允许“面议”薪资岗位进入模型评估（不勾选则直接跳过面议薪资）</label>
+    <label class="check"><input id="autoConfirmReview" type="checkbox">允许定时任务自动确认“待确认”岗位并投递（默认关闭，硬性排除仍执行）</label>
+    <div id="shixisengFieldsWrap" class="fields">
+      <div><label for="shixisengArrival">实习僧到岗时间</label><select id="shixisengArrival"><option value="">请选择</option><option value="一周内">一周内</option><option value="两周内">两周内</option><option value="1个月内">1个月内</option><option value="3个月内">3个月内</option></select></div>
+      <div><label for="shixisengDays">实习僧每周出勤天数</label><input id="shixisengDays" type="number" min="1" max="6"></div>
+      <div><label for="shixisengPeriod">实习僧实习时长</label><select id="shixisengPeriod"><option value="">请选择</option><option>3个月以内</option><option>3-6个月</option><option>6个月以上</option></select></div>
+      <div><label for="shixisengResumeType">实习僧简历类型</label><select id="shixisengResumeType"><option value="">请选择</option><option value="attachment">附件简历</option><option value="online">在线简历</option></select></div>
+    </div>
+    <label class="check"><input id="confirmed" type="checkbox">我已核对当前模式下的资料与偏好</label>
+    <button id="saveProfile" type="button">保存共同资料</button>
+    <p id="profileStatus" role="status"></p>
+  </section>
+
+  <section>
+    <h2>运行安排与自定义定时</h2>
+    <p id="schedulePlan">正在读取定时安排…</p>
+    <div class="fields">
+      <div><label for="schedStartTime">每日自动开始时间（北京时间）</label><input id="schedStartTime" type="time" value="07:00"></div>
+      <div><label for="schedEndTime">每日停止新增时间（北京时间）</label><input id="schedEndTime" type="time" value="17:00"></div>
+    </div>
+    <label>每周运行日</label>
+    <div class="days" id="schedDays">
+      <label><input type="checkbox" value="1" checked>周一</label>
+      <label><input type="checkbox" value="2" checked>周二</label>
+      <label><input type="checkbox" value="3" checked>周三</label>
+      <label><input type="checkbox" value="4" checked>周四</label>
+      <label><input type="checkbox" value="5" checked>周五</label>
+      <label><input type="checkbox" value="6" checked>周六</label>
+      <label><input type="checkbox" value="7" checked>周日</label>
+      <button id="daysAll" class="secondary" type="button" style="margin:0;padding:4px 10px">每天</button>
+      <button id="daysWork" class="secondary" type="button" style="margin:0;padding:4px 10px">仅工作日</button>
+    </div>
+    <div class="fields">
+      <div>
+        <label for="schedFreqMode">重复频次模式</label>
+        <select id="schedFreqMode">
+          <option value="continuous">连续交替（跑完一轮冷却后接下一轮）</option>
+          <option value="interval">固定周期（每隔指定分钟触发一轮）</option>
+        </select>
+      </div>
+      <div id="cooldownWrap"><label for="schedCooldown">轮次冷却（分钟，BOSS ≥ 10）</label><input id="schedCooldown" type="number" min="0" max="180" value="0"></div>
+      <div id="intervalWrap" class="hidden"><label for="schedInterval">重复周期（分钟，15–720）</label><input id="schedInterval" type="number" min="15" max="720" value="60"></div>
+      <div><label for="schedDailyTarget">每日投递总上限（0 不限）</label><input id="schedDailyTarget" type="number" min="0" max="2000" value="200"></div>
+    </div>
+    <div>
+      <button id="saveScheduleConfig" type="button">保存定时设置</button>
+      <button id="enableSchedule" type="button">启用每日定时</button>
+      <button id="disableSchedule" type="button">停用每日定时</button>
+      <button id="pauseAll" class="secondary" type="button">全部暂停</button>
+    </div>
+    <p id="scheduleConfigStatus" role="status"></p>
+    <p class="muted">BOSS 额外保护：每个列表入口每轮只访问一次；列表访问至少间隔 60 秒、详情至少 10 秒、发送至少 90 秒且每小时最多 40 次，每轮后冷却至少 10 分钟。同平台按北京时间当日去重。</p>
+    <p id="scheduleStatus" class="status"></p>
+    <p id="modelStatus" class="muted"></p>
+  </section>
+
+  <section>
+    <h2>平台进度与设置</h2>
+    <p id="platformRuleHint" class="muted">面议或未明示计薪周期的岗位直接排除；明确日薪按区间下限判断。</p>
+    <div id="platforms" class="grid"></div>
+  </section>
+
+  <section>
+    <h2>轮次与筛选结果</h2>
+    <div class="fields">
+      <div><label for="recordPlatform">招聘平台</label><select id="recordPlatform"></select></div>
+      <div><label for="recordRound">查看轮次</label><select id="recordRound"><option value="">本轮筛选记录</option></select></div>
+      <div>
+        <label for="recordFilter">结论筛选</label>
+        <select id="recordFilter">
+          <option value="all">全部候选</option>
+          <option value="apply">仅看符合（apply）</option>
+          <option value="review">仅看待确认 / 待核实</option>
+          <option value="hide_skip">隐藏不符合（skip）</option>
+        </select>
+      </div>
+      <div><label for="recordSearch">关键词过滤（岗位/公司）</label><input id="recordSearch" placeholder="按名称或公司筛选"></div>
+    </div>
+    <button id="refresh" type="button">刷新记录</button>
+    <p id="summary" class="status"></p>
+    <div id="records"></div>
+  </section>
+
+  <section>
+    <h2>每日投递日报</h2>
+    <p class="muted">直接从本机数据库实时汇总当日各平台筛选与确认投递清单（无需 Python 环境），可随时保存为 Markdown 与 JSON 文件。</p>
+    <div class="fields">
+      <div><label for="reportDate">日报日期（北京时间）</label><input id="reportDate" type="date"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button id="loadReportBtn" type="button" style="margin:0">生成预览</button>
+        <button id="saveReportBtn" class="secondary" type="button" style="margin:0">保存到本地报告目录</button>
+        <button id="copyReportBtn" class="secondary hidden" type="button" style="margin:0">复制 Markdown</button>
+      </div>
+    </div>
+    <p id="reportStatus" class="muted" role="status"></p>
+    <pre id="reportOutput" class="hidden"></pre>
+  </section>
+
+  <section>
+    <h2>异常与等待记录</h2>
+    <p class="muted">保留各平台失败、超时与上限原因；仅在有新记录时刷新列表，方便选中复制。</p>
+    <div id="events"></div>
+  </section>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+
 <script>
-const $=id=>document.getElementById(id),ids=['boss','shixiseng','zhilian'];let state,profileLoaded=false,cardsBuilt=false,lastRecordSignature='',roundsCache=[];
-const continuousPlan=$('schedulePlan').textContent;
-async function api(path,options={}){const r=await fetch('/api/v2/'+path,options);const body=await r.text();let data;try{data=JSON.parse(body)}catch{throw Error(body)}if(!r.ok)throw Error(data.error||'操作失败');return data}
-const json=body=>({headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-async function action(fn){try{$('notice').className='';await fn();await refresh()}catch(e){$('notice').className='error';$('notice').textContent=readable(e.message)}}
-function readable(value){const text=String(value??'');if(/strict mode violation|resolved to \d+ elements/.test(text))return '网站搜索栏出现重复，上一轮已停止。修复后可恢复该平台，再开始轮次。';if(/TimeoutError|Timeout \d+ms|Timeout.*exceeded/.test(text))return '网站页面加载超时，本轮已停止，请检查网络或登录状态。';if(/Error\s*\{|Call log:|stack=|locator\(|getByRole\(|at async|com\.microsoft\.playwright|<!doctype|<html|"timestamp"\s*:/.test(text))return '网站页面操作未完成，详细原因已保存在后台记录中。';return text}
-function recordStatus(value){return ({screened:'已筛选',complete:'投递完成',native_attempted:'已尝试申请，待核对回执',text_confirmed:'招呼已发送，待确认简历',image_only:'仅待发送简历图片',uncertain:'发送结果待核对',finished:'已完成',paused:'已暂停',running:'运行中',interrupted:'运行中断',failed:'运行失败',expired:'已过期',skipped:'已跳过'})[value]||'待处理'}
-function judgmentDetails(entry){const content=element('div'),jd=element('div',entry.job.jd||'暂无岗位描述');jd.style.whiteSpace='pre-wrap';jd.style.overflowWrap='anywhere';content.append(jd);if(entry.nativeDeliveryStage)content.append(element('p','投递阶段：'+readable(entry.nativeDeliveryStage)));const r=entry.result||{};if(r.category)content.append(element('p','岗位类型：'+readable(r.category)));for(const [key,label] of [['jdEvidence','岗位依据'],['resumeEvidence','简历依据'],['constraintViolations','不符条件'],['unknowns','待核对事项']]){const values=(Array.isArray(r[key])?r[key]:[]).filter(v=>typeof v==='string'&&v.trim());if(values.length){content.append(element('p',label+'：'));const list=element('ul');for(const v of values)list.append(element('li',readable(v)));content.append(list)}}return content}
-function element(tag,text){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e}
-function input(card,p,key,label,type='text'){const wrapper=element('div'),lab=element('label',label),field=element(type==='textarea'?'textarea':'input');field.id=p+'-'+key;if(type!=='textarea')field.type=type;lab.htmlFor=field.id;wrapper.append(lab,field);card.append(wrapper);return field}
-function check(card,p,key,label){const lab=element('label'),field=element('input');lab.className='check';field.type='checkbox';field.id=p+'-'+key;lab.append(field,document.createTextNode(label));card.append(lab);return field}
-function button(card,text,fn){const b=element('button',text);b.onclick=()=>action(fn);card.append(b);return b}
-function buildCards(platforms){for(const p of platforms){const card=element('div');card.className='card';card.id='card-'+p.id;card.append(element('h3',p.label));const status=element('p');status.id='status-'+p.id;status.className='status';card.append(status);const c=p.config;
-check(card,p.id,'enabled','参加自动调度').checked=c.enabled;check(card,p.id,'sendEnabled','通过验收后允许自动投递').checked=c.sendEnabled;check(card,p.id,'resumeReady','我已上传并核对该平台默认简历').checked=c.resumeReady;
-const fields=element('div');fields.className='fields';card.append(fields);for(const [key,title] of [['maxScan','最多读取实习候选'],['maxSend','最多完整投递']])input(fields,p.id,key,title,'number').value=c[key];input(card,p.id,'keywords','搜索关键词（每行一个）','textarea').value=(c.keywords||[]).join('\n');
-button(card,'保存平台设置',async()=>{const update={};for(const key of ['enabled','sendEnabled','resumeReady'])update[key]=$(p.id+'-'+key).checked;for(const key of ['maxScan','maxSend'])update[key]=Number($(p.id+'-'+key).value);update.keywords=$(p.id+'-keywords').value.split('\n').map(s=>s.trim()).filter(Boolean);await api('platforms/'+p.id+'/config',{method:'PUT',...json(update)});$('notice').textContent=p.label+'设置已保存，下一轮生效'});
-button(card,'后台检查登录',async()=>{const result=await api('platforms/'+p.id+'/session',{method:'POST'});$('notice').textContent=result.message}).dataset.kind='session';
-button(card,'打开浏览器处理登录或验证',async()=>{const result=await api('platforms/'+p.id+'/browser-display',{method:'POST',...json({visible:true})});$('notice').textContent=p.label+'已显示浏览器；人工处理期间不执行该平台轮次。'+result.message}).dataset.kind='session';
-button(card,'返回自动后台运行',async()=>{const result=await api('platforms/'+p.id+'/browser-display',{method:'POST',...json({visible:false})});$('notice').textContent=p.label+'已返回自动后台运行。'+result.message}).dataset.kind='session';
-for(const [source,title] of [['recommend','开始首页轮次'],['search','开始搜索轮次']]){const b=button(card,title,async()=>{await api('platforms/'+p.id+'/start',{method:'POST',...json({source})});$('notice').textContent=p.label+'轮次已进入队列'});b.dataset.kind='start'}
-button(card,'暂停该平台',()=>api('platforms/'+p.id+'/pause',{method:'POST'})).dataset.kind='pause';button(card,'恢复该平台',()=>api('platforms/'+p.id+'/resume',{method:'POST'})).dataset.kind='resume';$('platforms').append(card);const opt=element('option',p.label);opt.value=p.id;$('recordPlatform').append(opt)}const history=element('option','应届生实习（历史记录）');history.value='job51';$('recordPlatform').append(history);cardsBuilt=true}
-async function loadProfile(){const c=await api('profile');for(const k of ['resumeText','targetDirections','excludedDirections','constraintsText','greeting'])$(k).value=c[k]||'';$('cities').value=(c.cities||[]).join('\n');$('minDailySalary').value=c.minDailySalary||0;$('confirmed').checked=c.confirmed;$('autoConfirmReview').checked=!!c.autoConfirmReview;for(const k of ['shixisengArrival','shixisengDays','shixisengPeriod','shixisengResumeType'])$(k).value=k==='shixisengDays'?(c[k]||''):(c[k]??'');profileLoaded=true}
-async function loadRounds(){const platform=$('recordPlatform').value,old=$('recordRound').value,rounds=await api('rounds?platform='+encodeURIComponent(platform));roundsCache=rounds;$('recordRound').replaceChildren();const current=element('option','本轮筛选记录');current.value='';$('recordRound').append(current);for(const r of rounds){const option=element('option',new Date(r.startedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})+' · '+recordStatus(r.state));option.value=r.id;$('recordRound').append(option)}if([...$('recordRound').options].some(o=>o.value===old))$('recordRound').value=old}
-async function renderRecords(){if(!state)return;const platform=$('recordPlatform').value,round=$('recordRound').value,p=state.platforms.find(p=>p.id===platform)||(platform==='job51'?{label:'应届生实习（历史）',running:false,protectedAccount:true,config:{resumeReady:false}}:null);if(!p)return;const records=await api('platforms/'+platform+'/records'+(round?'?round='+encodeURIComponent(round):''));const entries=Object.entries(records).sort((a,b)=>Number(a[1].result?.decision==='skip')-Number(b[1].result?.decision==='skip')||(b[1].result?.matchScore||0)-(a[1].result?.matchScore||0));const counts={apply:0,skip:0,review:0};for(const [,e] of entries)counts[e.result?.decision||'review']++;$('summary').textContent=p.label+'：已筛选 '+entries.length+' 个候选，符合 '+counts.apply+' 个，不符合 '+counts.skip+' 个，待确认/待模型 '+counts.review+' 个。正式岗位不占候选名额。';const selectedRound=round?roundsCache.find(r=>r.id===round&&r.platform===platform):p.round;if(selectedRound?.readFailed)$('summary').textContent+=' 另有 '+selectedRound.readFailed+' 条详情读取异常，已跳过。';const signature=JSON.stringify([platform,round,entries,p.running,state.sendingEnabled,p.config.resumeReady,state.deadlineStopped]);if(signature===lastRecordSignature)return;lastRecordSignature=signature;$('records').replaceChildren();for(const [id,e] of entries){const article=element('article');article.append(element('strong',e.job.title+' · '+e.job.company),element('p',[p.label,e.job.city,e.job.salary,'匹配分 '+(e.result?.matchScore??'待判断'),recordStatus(e.status)].join(' · ')),element('p',readable(e.result?.reason)));const link=element('a','原岗位（普通浏览器）');link.href=e.job.navigationUrl||e.job.url;link.target='_blank';link.rel='noopener';article.append(link);const details=element('details');details.append(element('summary','岗位描述和判断依据'),judgmentDetails(e));article.append(details);
-if(e.status==='screened'){const b=button(article,'用当前资料重新判断',()=>api('platforms/'+platform+'/records/'+id+'/reassess',{method:'POST'}));b.disabled=p.running||!state.modelEnabled||state.deadlineStopped;const send=button(article,e.result?.decision==='review'?'确认并投递简历':'投递简历',()=>api('platforms/'+platform+'/records/'+id+'/deliver',{method:'POST',...json({acceptance:!p.liveVerified})}));send.disabled=p.running||!state.sendingEnabled||p.protectedAccount||!p.config.resumeReady||e.result?.pendingModel||e.result?.decision==='skip'||!e.assessmentCurrent||state.deadlineStopped}
-if(platform==='job51')article.querySelectorAll('button').forEach(b=>b.disabled=true);$('records').append(article)}}
-async function refresh(){state=await api('status');if(!cardsBuilt)buildCards(state.platforms);if(!profileLoaded)await loadProfile();$('banner').textContent='实习投递工作台 · '+(state.schedule?.enabled?'每日定时已启用':'每日定时已停用')+'\n真实发送：'+(state.sendingEnabled?'已开放，按平台简历和验收状态限制':'锁定')+'；模型：'+(state.modelEnabled?'已连接共享队列':'关闭，当前可只读采集')+'\n异常桌面通知：'+(state.notificationsEnabled?'已开启':'未开启')+'\n运行截止：'+(state.deadline?new Date(state.deadline).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'本次未指定自动截止时间；每日17点停止新增发送')+(state.deadlineStopped?'（已截止，等待下一窗口）':'');
-const target=state.dailyDeliveryTarget;if(target)$('schedulePlan').textContent=target.active?continuousPlan:'新规则将于北京时间'+target.effectiveFrom+' 07:00生效：三平台各自连续交替首页推荐与关键词搜索，合计确认投递超过200份后共同停止新增发送。生效前保持原整点首页、半点搜索安排。';const s=state.schedule;$('scheduleStatus').textContent=(s.enabled?'每日定时已启用':'每日定时未启用')+'；运行 '+Object.keys(s.active||{}).length+'/3 个平台，等待 '+(s.pending||[]).length+' 轮。'+(target?' 今日三平台已确认有效投递 '+target.confirmed+' 份；'+(target.active?(target.exceeded?'已超过200份，停止新增发送。':'超过200份后共同停止，不分配平台额度。'):'新规则尚未生效。'):'');$('modelStatus').textContent='模型 '+state.model.model+' · '+(state.model.speed||'')+'；正在判断 '+(state.model.active||0)+'，排队 '+(state.model.waiting||0)+'。模型并发与平台并发分别限制。';const modelCheckLabels={not_run:'尚未执行',checking:'进行中',passed:'通过',failed:'未通过'};$('modelStatus').textContent+=' 连接：'+((state.model.connectionReady??state.model.ready)?'正常':'未就绪')+'；岗位理解自检：'+(modelCheckLabels[state.model.selfTest?.state]||'尚未执行')+'。';$('enableSchedule').disabled=!!s.enabled||state.deadlineStopped;$('disableSchedule').disabled=!s.enabled;$('saveProfile').disabled=state.deadlineStopped;
-for(const p of state.platforms){const queued=(s.pending||[]).some(j=>j.platform===p.id&&!j.retryAttempt);$('status-'+p.id).textContent=(p.running?'运行中：':queued?'排队中：':'状态：')+readable(p.progress)+'\n'+(p.protectedAccount?'生产账号保护，开发版不开启登录/投递':readable(p.blockedReason||p.session.message))+(p.round?.cacheHits?'\n本轮复用不符合结论：'+p.round.cacheHits+' 次':'')+'\n浏览器：'+(p.browserMode==='visible'?'人工处理窗口（轮次暂缓）':p.browserMode==='background'?'普通Chrome后台运行（自动隐藏窗口）':'无界面后台运行')+'\n简历：'+(p.config.resumeReady?'已人工确认':'未就绪，只能筛选')+'；真实投递验收：'+(p.liveVerified?'已通过':'待完成')+'；下一轮方式：'+(p.effectiveMode==='auto'?'自动投递':'只筛选')+(s.recoveries?.[p.id]?'\n故障重试：已失败 '+(s.recoveries[p.id].failedRetries||0)+' 次；下次 '+new Date(s.recoveries[p.id].nextAt).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'');for(const b of $('card-'+p.id).querySelectorAll('button')){if(b.dataset.kind==='pause')b.disabled=!p.running&&!queued;else if(b.dataset.kind==='resume')b.disabled=p.running||!p.blockedReason||state.deadlineStopped;else if(b.dataset.kind==='session'||b.dataset.kind==='start')b.disabled=p.running||queued||p.protectedAccount||!state.liveEnabled||state.deadlineStopped||(b.dataset.kind==='start'&&!!p.blockedReason);else b.disabled=state.deadlineStopped}}
-await renderRecords();const events=await api('events');$('events').replaceChildren();for(const e of events.slice(0,30))$('events').append(element('p',new Date(e.at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})+' · '+(state.platforms.find(p=>p.id===e.platform)?.label||'开发服务')+' · '+readable(e.message)))}
-$('saveProfile').onclick=()=>action(async()=>{const c={};for(const k of ['resumeText','targetDirections','excludedDirections','constraintsText','greeting'])c[k]=$(k).value;c.cities=$('cities').value.split('\n').map(s=>s.trim()).filter(Boolean);c.minDailySalary=Number($('minDailySalary').value);c.confirmed=$('confirmed').checked;c.autoConfirmReview=$('autoConfirmReview').checked;for(const k of ['shixisengArrival','shixisengPeriod','shixisengResumeType'])c[k]=$(k).value;c.shixisengDays=Number($('shixisengDays').value);await api('profile',{method:'PUT',...json(c)});$('profileStatus').textContent='已保存，下一轮生效；正在执行的轮次继续使用其资料快照'});
-$('enableSchedule').onclick=()=>action(()=>api('schedule',{method:'PUT',...json({enabled:true})}));$('disableSchedule').onclick=()=>action(()=>api('schedule',{method:'PUT',...json({enabled:false})}));$('pauseAll').onclick=()=>action(()=>api('pause-all',{method:'POST'}));$('recordPlatform').onchange=()=>action(async()=>{await loadRounds();await renderRecords()});$('recordRound').onchange=()=>action(renderRecords);$('refresh').onclick=()=>action(async()=>{await loadRounds();await renderRecords()});
-$('testModel').onclick=()=>action(async()=>{const b=$('testModel');b.disabled=true;$('modelCheckResult').textContent='正在测试，请稍候…';try{const r=await api('model-check',{method:'POST'});$('modelCheckResult').textContent=r.connection?.ready?'连接正常，可以先运行只筛选轮次':'连接尚未通过，请检查自己的模型配置'}catch(e){$('modelCheckResult').textContent=readable(e.message);throw e}finally{b.disabled=false}});
-$('uploadResumeImage').onclick=()=>action(async()=>{const file=$('resumeImageFile').files[0];if(!file)throw Error('请选择图片简历');const form=new FormData();form.append('file',file);await api('resume-image',{method:'POST',body:form});$('resumeImageStatus').textContent='图片已保存，只会在你确认投递时使用'});
-api('resume-image').then(r=>$('resumeImageStatus').textContent=r.exists?'已保存BOSS图片简历':'尚未上传BOSS图片简历').catch(()=>{});
-refresh().then(loadRounds).catch(e=>$('notice').textContent=readable(e.message));setInterval(()=>refresh().catch(e=>$('notice').textContent=readable(e.message)),2500);
-</script></html>
+const $=id=>document.getElementById(id);
+const dayNames={1:'周一',2:'周二',3:'周三',4:'周四',5:'周五',6:'周六',7:'周日'};
+const jobTypeMeta={
+  intern:{
+    label:'实习',
+    hint:'当前为实习模式：按日薪筛选，自动切 BOSS / 智联实习筛选，启用 BOSS、实习僧、智联三平台。个人资料与记录仅保存在本机。',
+    constraints:'城市、出勤、实习时长等条件',
+    constraintsTip:'写清每周可出勤天数、可持续月数、到岗时间与在读身份，模型会自动对照岗位要求核验。',
+    targetPh:'示例：数据分析实习、商业分析实习、AI 应用产品实习（侧重需求调研、数据分析或原型整理，不限具体行业）。',
+    excludedPh:'示例：排除纯电话销售、纯行政前台、必须独立编写 C++/Java 后端代码的研发岗、要求英语作为日常工作语言的岗位。',
+    constraintsPh:'示例：每周可出勤 4-5 天，可连续实习 3-6 个月，一周内可到岗，接受线下或混合办公。',
+    greetingPh:'示例：您好，我对贵司实习岗位很感兴趣，每周可出勤 4-5 天、可实习 3-6 个月，期待进一步交流！',
+    keywordsPh:'每行一个搜索关键词，例如：\n产品实习\n数据分析实习',
+    rule:'面议或未明示计薪周期的岗位直接排除；明确日薪按区间下限判断。当天已判不符合的岗位在列表未变化、偏好一致时短期复用结果；入口没有新岗位则切换或休息，不反复刷新首页。'
+  },
+  campus_fulltime:{
+    label:'校招全职',
+    hint:'当前为校招全职模式：按月薪下限筛选，排除纯实习与 3 年以上社招要求，智联走校招全职，实习僧自动暂停。',
+    constraints:'毕业年份、学历、专业、城市与薪资等条件',
+    constraintsTip:'写清毕业年份/应届身份、学历层次、接受的城市与薪资预期，模型会结合项目/实习经历评估校招适配度。',
+    targetPh:'示例：2026 届产品经理、商业分析、数据分析、运营管培生（接受应届生校招与转正通道正式岗）。',
+    excludedPh:'示例：排除外包驻场、纯电话销售、要求 3 年以上正式全职工作经验的社招岗位。',
+    constraintsPh:'示例：2026 届硕士应届生，期望全职正式编制，接受国内一线及新一线城市。',
+    greetingPh:'示例：您好，我是 2026 届应届毕业生，看到贵司校招岗位与我的项目经历很契合，已附简历，期待沟通！',
+    keywordsPh:'每行一个校招关键词（去掉“实习”），例如：\n产品经理 校招\n数据分析 应届',
+    rule:'自动排除纯实习、日薪/时薪及 3 年以上社招岗位；按月薪/年薪换算区间下限判断，可按需允许“面议”进入模型评估。实习僧仅支持实习，当前自动暂停。'
+  },
+  social_fulltime:{
+    label:'社招全职',
+    hint:'当前为社招全职模式：按月薪下限筛选，排除纯实习，智联切换社招主站推荐，实习僧自动暂停。',
+    constraints:'工作年限、职级、核心方向、城市与薪资等条件',
+    constraintsTip:'写清实际全职工作年限、期望职级、双休/远程等实际要求，避免投递门槛不符的岗位。',
+    targetPh:'示例：B 端产品经理、数据分析师、增长运营（侧重 SaaS 工具、数据平台或业务增长方向）。',
+    excludedPh:'示例：排除外包驻场、纯销售/电销、强制高频出差或要求 8 年以上管理经验的总监岗。',
+    constraintsPh:'示例：3 年相关全职经验，期望双休，期望月薪 20K 以上，不接受长期外派。',
+    greetingPh:'示例：您好，看到贵司招聘该岗位，我有相关方向项目落地经验，已附上简历，期待进一步交流！',
+    keywordsPh:'每行一个社招关键词，例如：\n产品经理\n数据分析师',
+    rule:'自动排除纯实习与日薪/时薪岗位；按月薪/年薪换算区间下限判断，可按需允许“面议”进入模型评估。实习僧仅支持实习，当前自动暂停。'
+  }
+};
+
+let state, currentJobType='intern', profileLoaded=false, scheduleLoaded=false, modelConfigLoaded=false, cardsBuilt=false;
+let lastRecordSignature='', lastEventsSignature='', lastActiveRoundId='', roundsCache=[], detectedClis={}, resumeImageExists=false;
+let refreshInFlight=false, toastTimer=null, profileDirty=false, modelDirty=false;
+const dirtyCards=new Set(), openJobDetails=new Set();
+
+async function api(path, options={}){
+  const r=await fetch('/api/v2/'+path, options);
+  const body=await r.text();
+  let data;
+  try{ data=JSON.parse(body); }catch{ throw Error(body); }
+  if(!r.ok) throw Error(data.error||'操作失败');
+  return data;
+}
+const json=body=>({headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+
+function showToast(msg, isError=false){
+  if(!msg) return;
+  const t=$('toast');
+  t.textContent=msg;
+  t.className='show'+(isError?' err':'');
+  if(toastTimer) clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>t.className='', isError?5500:3200);
+}
+
+async function action(fn){
+  try{
+    $('notice').className='';
+    await fn();
+    if($('notice').textContent) showToast($('notice').textContent, false);
+    await refresh();
+  }catch(e){
+    const msg=readable(e.message);
+    $('notice').className='error';
+    $('notice').textContent=msg;
+    showToast(msg, true);
+  }
+}
+
+function readable(value){
+  const text=String(value??'');
+  if(/strict mode violation|resolved to \d+ elements/.test(text)) return '网站搜索栏出现重复，上一轮已停止。修复后可恢复该平台，再开始轮次。';
+  if(/TimeoutError|Timeout \d+ms|Timeout.*exceeded/.test(text)) return '网站页面加载超时，本轮已停止，请检查网络或登录状态。';
+  if(/Error\s*\{|Call log:|stack=|locator\(|getByRole\(|at async|com\.microsoft\.playwright|<!doctype|<html|"timestamp"\s*:/.test(text)) return '网站页面操作未完成，详细原因已保存在后台记录中。';
+  return text;
+}
+
+function recordStatus(value){
+  return ({screened:'已筛选',complete:'投递完成',native_attempted:'已尝试申请，待核对回执',text_confirmed:'招呼已发送，待确认简历',image_only:'仅待发送简历图片',uncertain:'发送结果待核对',finished:'已完成',paused:'已暂停',running:'运行中',interrupted:'运行中断',failed:'运行失败',expired:'已过期',skipped:'已跳过'})[value]||'待处理';
+}
+
+function isLockedStatus(status){
+  return ['uncertain','native_attempted','text_confirmed','image_only'].includes(status);
+}
+
+function safeUrl(url){
+  const s=String(url||'').trim();
+  return /^https?:\/\//i.test(s)?s:'';
+}
+
+function element(tag, text){
+  const e=document.createElement(tag);
+  if(text!==undefined) e.textContent=text;
+  return e;
+}
+
+function input(card, p, key, label, type='text', attrs={}){
+  const wrapper=element('div'), lab=element('label', label), field=element(type==='textarea'?'textarea':'input');
+  field.id=p+'-'+key;
+  if(type!=='textarea') field.type=type;
+  for(const [k,v] of Object.entries(attrs)) field.setAttribute(k, v);
+  lab.htmlFor=field.id;
+  field.addEventListener('input', ()=>dirtyCards.add(p));
+  wrapper.append(lab, field);
+  card.append(wrapper);
+  return field;
+}
+
+function check(card, p, key, label){
+  const lab=element('label'), field=element('input');
+  lab.className='check';
+  field.type='checkbox';
+  field.id=p+'-'+key;
+  field.addEventListener('change', ()=>dirtyCards.add(p));
+  lab.append(field, document.createTextNode(label));
+  card.append(lab);
+  return field;
+}
+
+function button(parent, text, fn){
+  const b=element('button', text);
+  b.type='button';
+  b.onclick=()=>action(fn);
+  parent.append(b);
+  return b;
+}
+
+function judgmentDetails(entry){
+  const content=element('div'), jd=element('div', entry.job?.jd||'暂无岗位描述');
+  jd.style.whiteSpace='pre-wrap'; jd.style.overflowWrap='anywhere';
+  content.append(jd);
+  if(entry.nativeDeliveryStage) content.append(element('p','投递阶段：'+readable(entry.nativeDeliveryStage)));
+  const r=entry.result||{};
+  if(r.category) content.append(element('p','岗位类型：'+readable(r.category)));
+  for(const [key,label] of [['jdEvidence','岗位依据'],['resumeEvidence','简历依据'],['constraintViolations','不符条件'],['unknowns','待核对事项']]){
+    const values=(Array.isArray(r[key])?r[key]:[]).filter(v=>typeof v==='string'&&v.trim());
+    if(values.length){
+      content.append(element('p', label+'：'));
+      const list=element('ul');
+      for(const v of values) list.append(element('li', readable(v)));
+      content.append(list);
+    }
+  }
+  return content;
+}
+
+function toggleModelFields(){
+  const p=$('modelProvider').value;
+  $('apiFields').classList.toggle('hidden', p!=='api');
+  $('cliFields').classList.toggle('hidden', p==='api');
+  const found=detectedClis[p];
+  $('modelCliDetect').textContent = p==='api'
+    ? '支持 OpenAI 兼容、Anthropic、Gemini 及本机 Ollama/代理地址。'
+    : p==='custom-cli'
+      ? '填写任意本地可执行命令；留空参数模板时默认走 stdin 传提示词、stdout 读 JSON。'
+      : (found ? '已自动检测到本机程序：'+found : '未自动检测到本机 '+p+' 程序，请先安装或在上方填写完整路径。');
+}
+
+function toggleFreqFields(){
+  const mode=$('schedFreqMode').value;
+  $('cooldownWrap').classList.toggle('hidden', mode!=='continuous');
+  $('intervalWrap').classList.toggle('hidden', mode!=='interval');
+}
+
+function formatSchedulePlan(cfg){
+  if(!cfg) return '';
+  const days=(cfg.daysOfWeek||[1,2,3,4,5,6,7]).map(d=>dayNames[d]).filter(Boolean);
+  const dayText=days.length===7?'每天':(days.length===5&&[1,2,3,4,5].every(d=>(cfg.daysOfWeek||[]).includes(d))?'周一至周五':days.join('、'));
+  const freq=cfg.frequencyMode==='interval'
+    ? ('每 '+cfg.intervalMinutes+' 分钟触发一轮（首页推荐与关键词搜索交替）')
+    : ('连续交替运行首页推荐与关键词搜索'+(cfg.cooldownMinutes>0?'，每轮后休息 '+cfg.cooldownMinutes+' 分钟':'，每轮结束即接下一轮'));
+  const limit=cfg.dailyTarget>0?('当日合计确认投递超过 '+cfg.dailyTarget+' 份后停止新增发送'):'不设跨平台总投递上限（仍受各平台单轮与网站限制）';
+  return '当前定时规则：'+dayText+' 北京时间 '+cfg.startTime+'—'+cfg.endTime+'，'+freq+'；'+limit+'。';
+}
+
+function applyJobTypeUi(type){
+  currentJobType=jobTypeMeta[type]?type:'intern';
+  const meta=jobTypeMeta[currentJobType], intern=currentJobType==='intern';
+  document.title='求职投递工作台 · '+meta.label;
+  $('pageTitle').textContent='求职投递工作台';
+  $('modeHint').textContent=meta.hint;
+  $('constraintsLabel').textContent=meta.constraints;
+  if($('constraintsTip')) $('constraintsTip').textContent=meta.constraintsTip;
+  $('targetDirections').placeholder=meta.targetPh;
+  $('excludedDirections').placeholder=meta.excludedPh;
+  $('constraintsText').placeholder=meta.constraintsPh;
+  $('greeting').placeholder=meta.greetingPh;
+  for(const pid of ['boss','shixiseng','zhilian']){
+    const kw=$(pid+'-keywords');
+    if(kw) kw.placeholder=meta.keywordsPh;
+  }
+  $('platformRuleHint').textContent=meta.rule;
+  $('minDailySalaryWrap').classList.toggle('hidden', !intern);
+  $('shixisengFieldsWrap').classList.toggle('hidden', !intern);
+  $('minMonthlySalaryWrap').classList.toggle('hidden', intern);
+  $('maxCompanyCapWrap').classList.toggle('hidden', intern);
+  $('allowNegotiableWrap').classList.toggle('hidden', intern);
+  for(const b of $('jobTypeBar').querySelectorAll('.mode-btn')) b.classList.toggle('active', b.dataset.mode===currentJobType);
+  const sxsCard=$('card-shixiseng');
+  if(sxsCard) sxsCard.classList.toggle('mode-paused', !intern);
+}
+
+function renderReadiness(){
+  if(!state) return;
+  const bar=$('readinessBar');
+  bar.replaceChildren();
+  const addPill=(ok, label, warn=false)=>{
+    const s=element('span', (ok?'✓ ':'○ ')+label);
+    s.className='pill '+(ok?'ok':warn?'warn':'');
+    bar.append(s);
+  };
+  const mReady=state.model?.selfTest?.state==='passed';
+  const mConn=!!(state.model?.connectionReady??state.model?.ready);
+  addPill(mReady, mReady?'模型自检已通过':(mConn?'模型已连，待点自检':'模型未自检'), !mReady);
+  addPill($('confirmed').checked&&$('resumeText').value.trim().length>0, $('confirmed').checked?'求职资料已确认':'求职资料未确认', !$('confirmed').checked);
+  addPill(resumeImageExists, resumeImageExists?'BOSS图片简历已上传':'BOSS图片简历未上传');
+  const activePlatforms=state.platforms.filter(p=>!(p.blockedReason&&p.blockedReason.includes('仅支持实习岗位')));
+  const readyCount=activePlatforms.filter(p=>p.config?.resumeReady).length;
+  addPill(readyCount>0, '平台简历就绪 '+readyCount+'/'+activePlatforms.length);
+}
+
+function buildCards(platforms){
+  for(const p of platforms){
+    const card=element('div'); card.className='card'; card.id='card-'+p.id;
+    card.append(element('h3', p.label));
+    const status=element('p'); status.id='status-'+p.id; status.className='status'; card.append(status);
+    const c=p.config;
+    check(card, p.id, 'enabled', '参加自动调度').checked=c.enabled;
+    check(card, p.id, 'sendEnabled', '通过验收后允许自动投递').checked=c.sendEnabled;
+    check(card, p.id, 'resumeReady', '我已上传并核对该平台默认简历').checked=c.resumeReady;
+    const fields=element('div'); fields.className='fields'; card.append(fields);
+    input(fields, p.id, 'maxScan', '最多读取候选', 'number', {min:'1',max:'500'}).value=c.maxScan;
+    input(fields, p.id, 'maxSend', '最多完整投递', 'number', {min:'1',max:'30'}).value=c.maxSend;
+    const modeWrap=element('div'), modeLab=element('label', '自动轮次浏览器方式'), modeSel=element('select');
+    modeSel.id=p.id+'-browserMode'; modeLab.htmlFor=modeSel.id;
+    for(const [val,txt] of [['headless','无界面后台 Headless（推荐，绝不抢焦点）'],['background','普通 Chrome 后台（窗口隐藏，偶发可能闪焦点）']]){
+      const o=element('option', txt); o.value=val; modeSel.append(o);
+    }
+    modeSel.value=c.browserMode==='background'?'background':'headless';
+    modeSel.addEventListener('change', ()=>dirtyCards.add(p.id));
+    modeWrap.append(modeLab, modeSel); card.append(modeWrap);
+    input(card, p.id, 'keywords', '搜索关键词（每行一个）', 'textarea', {placeholder:jobTypeMeta[currentJobType].keywordsPh}).value=(c.keywords||[]).join('\n');
+
+    const actions=element('div'); actions.className='card-actions'; card.append(actions);
+    const row1=element('div'); row1.className='btn-row-2'; actions.append(row1);
+    button(row1, '保存设置', async()=>{
+      const update={};
+      for(const key of ['enabled','sendEnabled','resumeReady']) update[key]=$(p.id+'-'+key).checked;
+      for(const key of ['maxScan','maxSend']) update[key]=Number($(p.id+'-'+key).value);
+      update.browserMode=$(p.id+'-browserMode').value;
+      update.keywords=$(p.id+'-keywords').value.split('\n').map(s=>s.trim()).filter(Boolean);
+      await api('platforms/'+p.id+'/config', {method:'PUT', ...json(update)});
+      dirtyCards.delete(p.id);
+      $('notice').textContent=p.label+'设置已保存，下一轮生效';
+    });
+    const displayBtn=button(row1, '登录 / 过验证', async()=>{
+      const isVisible=displayBtn.dataset.visible==='true';
+      const result=await api('platforms/'+p.id+'/browser-display', {method:'POST', ...json({visible:!isVisible})});
+      $('notice').textContent=!isVisible
+        ? (p.label+'已打开浏览器；人工处理期间不执行该平台轮次。'+result.message)
+        : (p.label+'已切回自动后台运行。'+result.message);
+    });
+    displayBtn.className='secondary'; displayBtn.dataset.kind='display'; displayBtn.id='display-'+p.id;
+
+    const row2=element('div'); row2.className='btn-row-3'; actions.append(row2);
+    for(const [source,title] of [['recommend','跑推荐'],['search','跑搜索']]){
+      const b=button(row2, title, async()=>{
+        await api('platforms/'+p.id+'/start', {method:'POST', ...json({source})});
+        $('notice').textContent=p.label+'轮次已进入队列';
+      });
+      b.className='secondary'; b.dataset.kind='start';
+    }
+    const checkBtn=button(row2, '查登录', async()=>{
+      const result=await api('platforms/'+p.id+'/session', {method:'POST'});
+      $('notice').textContent=result.message;
+    });
+    checkBtn.className='secondary'; checkBtn.dataset.kind='session';
+
+    const pauseBtn=button(actions, '暂停该平台', ()=>api('platforms/'+p.id+'/pause', {method:'POST'}));
+    pauseBtn.className='warn hidden'; pauseBtn.dataset.kind='pause'; pauseBtn.id='pause-'+p.id;
+    const resumeBtn=button(actions, '恢复该平台', ()=>api('platforms/'+p.id+'/resume', {method:'POST'}));
+    resumeBtn.className='ok hidden'; resumeBtn.dataset.kind='resume'; resumeBtn.id='resume-'+p.id;
+
+    $('platforms').append(card);
+    const opt=element('option', p.label); opt.value=p.id; $('recordPlatform').append(opt);
+  }
+  if(state?.hasLegacyJob51History){
+    const history=element('option', '应届生实习（历史记录）'); history.value='job51'; $('recordPlatform').append(history);
+  }
+  cardsBuilt=true;
+}
+
+function syncCardFields(p, forceKeywords=false){
+  if(!forceKeywords && dirtyCards.has(p.id)) return;
+  const c=p.config||{};
+  if(!dirtyCards.has(p.id)){
+    $(p.id+'-enabled').checked=!!c.enabled;
+    $(p.id+'-sendEnabled').checked=!!c.sendEnabled;
+    $(p.id+'-resumeReady').checked=!!c.resumeReady;
+  }
+  if(forceKeywords){
+    $(p.id+'-keywords').value=(c.keywords||[]).join('\n');
+    dirtyCards.delete(p.id);
+  }
+}
+
+async function loadProfile(){
+  const c=await api('profile');
+  for(const k of ['resumeText','targetDirections','excludedDirections','constraintsText','greeting']) $(k).value=c[k]||'';
+  $('cities').value=(c.cities||[]).join('\n');
+  $('companyBlacklist').value=(c.companyBlacklist||[]).join('\n');
+  $('minDailySalary').value=c.minDailySalary||0;
+  $('minMonthlySalaryK').value=c.minMonthlySalaryK||0;
+  $('maxCompanyApplicationsPerDay').value=c.maxCompanyApplicationsPerDay||0;
+  $('allowNegotiableSalary').checked=!!c.allowNegotiableSalary;
+  $('confirmed').checked=!!c.confirmed;
+  $('autoConfirmReview').checked=!!c.autoConfirmReview;
+  for(const k of ['shixisengArrival','shixisengDays','shixisengPeriod','shixisengResumeType']) $(k).value=k==='shixisengDays'?(c[k]||''):(c[k]??'');
+  applyJobTypeUi(c.jobType||'intern');
+  profileDirty=false;
+  profileLoaded=true;
+}
+
+function applyScheduleForm(cfg){
+  if(!cfg) return;
+  $('schedStartTime').value=cfg.startTime||'07:00';
+  $('schedEndTime').value=cfg.endTime||'17:00';
+  const set=new Set(cfg.daysOfWeek||[1,2,3,4,5,6,7]);
+  for(const box of $('schedDays').querySelectorAll('input[type=checkbox]')) box.checked=set.has(Number(box.value));
+  $('schedFreqMode').value=cfg.frequencyMode||'continuous';
+  $('schedCooldown').value=cfg.cooldownMinutes??0;
+  $('schedInterval').value=cfg.intervalMinutes??60;
+  $('schedDailyTarget').value=cfg.dailyTarget??200;
+  toggleFreqFields();
+  scheduleLoaded=true;
+}
+
+function updateClearKeyBtn(hasKey){
+  $('clearApiKeyBtn').classList.toggle('hidden', !hasKey || $('modelProvider').value!=='api');
+}
+
+async function loadModelConfig(){
+  try{
+    const cfg=await api('model-config');
+    detectedClis=cfg.detectedClis||{};
+    $('modelProvider').value=cfg.provider||'antigravity';
+    $('modelNameInput').value=cfg.model||'';
+    $('modelApiBase').value=cfg.apiBase||'https://api.openai.com/v1';
+    $('modelApiKey').value='';
+    $('modelApiKey').placeholder=cfg.hasApiKey?'已保存加密密钥（留空则保留原密钥）':'远程 HTTPS API 必填；本机 HTTP 可留空';
+    $('modelCliPath').value=cfg.cliPath||'';
+    $('modelCliArgs').value=cfg.cliArgs||'';
+    toggleModelFields();
+    updateClearKeyBtn(!!cfg.hasApiKey);
+    modelDirty=false;
+    modelConfigLoaded=true;
+  }catch(e){
+    $('modelConfigStatus').className='error';
+    $('modelConfigStatus').textContent='读取模型配置失败：'+readable(e.message);
+  }
+}
+
+async function loadResumeImageMeta(){
+  try{
+    const r=await api('resume-image');
+    resumeImageExists=!!r.exists;
+    $('resumeImageStatus').textContent=r.exists?'已保存 BOSS 图片简历':'尚未上传 BOSS 图片简历';
+    $('deleteResumeImage').classList.toggle('hidden', !r.exists);
+    $('resumeImagePreviewWrap').classList.toggle('hidden', !r.exists);
+    if(r.exists){
+      const url=(r.previewUrl||'/api/v2/resume-image/content')+'?t='+Date.now();
+      $('resumeImagePreview').src=url;
+      $('resumeImagePreview').onclick=()=>window.open(url, '_blank', 'noopener');
+      const kb=r.size?Math.round(r.size/1024)+' KB':'';
+      $('resumeImageMeta').textContent=[r.fileName||'', kb, r.updatedAt?('更新于 '+new Date(r.updatedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})):''].filter(Boolean).join(' · ');
+    }
+    renderReadiness();
+  }catch{}
+}
+
+async function fetchModelOptions(){
+  const b=$('fetchModelOptions'); b.disabled=true;
+  $('modelOptionsNote').textContent='正在读取可用模型列表…';
+  try{
+    const r=await api('model-options', {method:'POST', ...json({
+      provider:$('modelProvider').value,
+      cliPath:$('modelCliPath').value.trim(),
+      apiBase:$('modelApiBase').value.trim(),
+      apiKey:$('modelApiKey').value
+    })});
+    const sel=$('modelSelect'); sel.replaceChildren();
+    const def=element('option', r.models?.length?'请选择模型（共 '+r.models.length+' 项）':'未获取到列表，请直接手填');
+    def.value=''; sel.append(def);
+    for(const m of (r.models||[])){
+      const o=element('option', m.label||m.id); o.value=m.id; sel.append(o);
+    }
+    const current=$('modelNameInput').value.trim();
+    if(current&&[...sel.options].some(o=>o.value===current)) sel.value=current;
+    $('modelOptionsNote').textContent=r.note||'';
+  }catch(e){
+    $('modelOptionsNote').textContent=readable(e.message);
+  }finally{ b.disabled=false; }
+}
+
+async function loadRounds(){
+  const platform=$('recordPlatform').value, old=$('recordRound').value;
+  if(!platform) return;
+  const rounds=await api('rounds?platform='+encodeURIComponent(platform));
+  roundsCache=rounds;
+  $('recordRound').replaceChildren();
+  const current=element('option', '本轮筛选记录'); current.value=''; $('recordRound').append(current);
+  for(const r of rounds){
+    const option=element('option', new Date(r.startedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})+' · '+recordStatus(r.state));
+    option.value=r.id; $('recordRound').append(option);
+  }
+  if([...$('recordRound').options].some(o=>o.value===old)) $('recordRound').value=old;
+}
+
+async function renderRecords(force=false){
+  if(!state) return;
+  const platform=$('recordPlatform').value, round=$('recordRound').value;
+  const p=state.platforms.find(x=>x.id===platform)||(platform==='job51'?{label:'应届生实习（历史）',running:false,protectedAccount:true,config:{resumeReady:false}}:null);
+  if(!p) return;
+  const records=await api('platforms/'+platform+'/records'+(round?'?round='+encodeURIComponent(round):''));
+  const filter=$('recordFilter').value, q=$('recordSearch').value.trim().toLowerCase();
+  const allEntries=Object.entries(records).sort((a,b)=>Number(a[1].result?.decision==='skip')-Number(b[1].result?.decision==='skip')||(b[1].result?.matchScore||0)-(a[1].result?.matchScore||0));
+  const counts={apply:0,skip:0,review:0,locked:0};
+  for(const [,e] of allEntries){
+    counts[e.result?.decision||'review']++;
+    if(isLockedStatus(e.status)) counts.locked++;
+  }
+  const entries=allEntries.filter(([,e])=>{
+    const dec=e.result?.decision||'review';
+    if(filter==='apply'&&dec!=='apply') return false;
+    if(filter==='review'&&dec!=='review'&&!isLockedStatus(e.status)) return false;
+    if(filter==='hide_skip'&&dec==='skip') return false;
+    if(q){
+      const hay=((e.job?.title||'')+' '+(e.job?.company||'')+' '+(e.job?.city||'')).toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  $('summary').textContent=p.label+'：已筛选 '+allEntries.length+' 个候选（当前显示 '+entries.length+' 个），符合 '+counts.apply+' 个，不符合 '+counts.skip+' 个，待确认/待模型 '+counts.review+' 个'+(counts.locked?'，待核实锁定 '+counts.locked+' 个':'')+'。不符合当前求职模式的岗位不占候选名额。';
+  const selectedRound=round?roundsCache.find(r=>r.id===round&&r.platform===platform):p.round;
+  if(selectedRound?.readFailed) $('summary').textContent+=' 另有 '+selectedRound.readFailed+' 条详情读取异常，已跳过。';
+
+  const sig=JSON.stringify([platform, round, filter, q, entries.map(([id,e])=>[id,e.status,e.result?.decision,e.result?.matchScore,e.result?.reason,e.assessmentCurrent,e.updatedAt]), p.running, state.sendingEnabled, p.config.resumeReady, state.deadlineStopped]);
+  if(!force && sig===lastRecordSignature) return;
+  lastRecordSignature=sig;
+
+  $('records').replaceChildren();
+  for(const [id,e] of entries){
+    const article=element('article');
+    const titleLine=element('div');
+    const dec=e.result?.decision||'review';
+    const badge=element('span', dec==='apply'?'符合':dec==='skip'?'不符合':'待确认');
+    badge.className='badge badge-'+(dec==='apply'?'apply':dec==='skip'?'skip':'review');
+    titleLine.append(badge);
+    if(isLockedStatus(e.status)){
+      const lb=element('span', '待核实锁定'); lb.className='badge badge-warn'; titleLine.append(lb);
+    }
+    titleLine.append(element('strong', (e.job?.title||'未命名岗位')+' · '+(e.job?.company||'')));
+    article.append(titleLine);
+
+    const metaParts=[p.label, e.job?.city, e.job?.salary];
+    if(e.result?.matchScore > 0) metaParts.push('匹配分 '+e.result.matchScore);
+    metaParts.push(recordStatus(e.status));
+    article.append(element('p', metaParts.filter(Boolean).join(' · ')));
+    article.append(element('p', readable(e.result?.reason)));
+
+    const href=safeUrl(e.job?.navigationUrl||e.job?.url);
+    if(href){
+      const link=element('a', '原岗位（普通浏览器）');
+      link.href=href; link.target='_blank'; link.rel='noopener noreferrer';
+      article.append(link);
+    }
+    const details=element('details');
+    details.open=openJobDetails.has(id);
+    details.addEventListener('toggle', ()=>{ if(details.open) openJobDetails.add(id); else openJobDetails.delete(id); });
+    details.append(element('summary','岗位描述和判断依据'), judgmentDetails(e));
+    article.append(details);
+
+    if(e.status==='screened'){
+      const b=button(article, '用当前资料重新判断', ()=>api('platforms/'+platform+'/records/'+id+'/reassess', {method:'POST'}));
+      b.className='secondary';
+      b.disabled=p.running||!state.modelEnabled||state.deadlineStopped;
+
+      const sendDisabledReason = p.running?'平台运行中'
+        : !state.sendingEnabled?'发送锁定'
+        : p.protectedAccount?'生产账号保护'
+        : !p.config.resumeReady?'未勾选该平台简历就绪'
+        : e.result?.pendingModel?'等待模型完成判断'
+        : dec==='skip'?'模型判定不符合'
+        : !e.assessmentCurrent?'资料已变更，请先重判'
+        : state.deadlineStopped?'运行窗口已截止':'';
+      const send=button(article, dec==='review'?'确认并投递简历':'投递简历', async()=>{
+        if(!confirm('确认向「'+(e.job?.company||'')+' - '+(e.job?.title||'')+'」投递简历？')) return;
+        await api('platforms/'+platform+'/records/'+id+'/deliver', {method:'POST', ...json({acceptance:!p.liveVerified})});
+        $('notice').textContent='已触发投递：'+(e.job?.title||'');
+      });
+      send.disabled=!!sendDisabledReason;
+      if(sendDisabledReason){
+        const hint=element('span', '（'+sendDisabledReason+'）'); hint.className='hint-inline'; article.append(hint);
+      }
+    } else if(isLockedStatus(e.status) && platform!=='job51'){
+      if(platform==='zhilian'){
+        const verifyBtn=button(article, '核对站内回执', async()=>{
+          const defaultUrl=e.nativePendingChatUrl||'';
+          const url=prompt('请输入智联聊天窗口网址（i.zhaopin.com/im...）以核对投递回执：', defaultUrl);
+          if(!url||!url.trim()) return;
+          await api('platforms/'+platform+'/records/'+id+'/verify-receipt', {method:'POST', ...json({url:url.trim()})});
+          $('notice').textContent='已核对并确认智联投递回执';
+        });
+        verifyBtn.className='secondary'; verifyBtn.disabled=p.running||state.deadlineStopped;
+
+        if(e.status==='native_attempted'){
+          const contBtn=button(article, '继续完成投递', async()=>{
+            await api('platforms/'+platform+'/records/'+id+'/continue-native', {method:'POST'});
+            $('notice').textContent='已继续未完成的智联投递步骤';
+          });
+          contBtn.disabled=p.running||!state.sendingEnabled||!p.config.resumeReady||state.deadlineStopped;
+        }
+      }
+      const markDone=button(article, '人工核实：已投递', async()=>{
+        const note=prompt('请简述核实依据（例如：已在网站“已投递”列表看到）：', '已人工核对网站已收到投递');
+        if(!note||!note.trim()) return;
+        await api('platforms/'+platform+'/records/'+id+'/reconcile', {method:'POST', ...json({outcome:'complete', note:note.trim(), verified:true})});
+        $('notice').textContent='已记录为投递完成';
+      });
+      markDone.className='ok'; markDone.disabled=p.running||state.deadlineStopped;
+
+      const markUnsent=button(article, '人工核实：未投递并解锁', async()=>{
+        const note=prompt('请简述核实依据（例如：网站会话中无记录，需解锁允许重投）：', '已人工核对未投递');
+        if(!note||!note.trim()) return;
+        await api('platforms/'+platform+'/records/'+id+'/reconcile', {method:'POST', ...json({outcome:'unsent', note:note.trim(), verified:true})});
+        $('notice').textContent='已解锁该岗位记录';
+      });
+      markUnsent.className='secondary'; markUnsent.disabled=p.running||state.deadlineStopped;
+    }
+
+    if(platform==='job51') article.querySelectorAll('button').forEach(btn=>btn.disabled=true);
+    $('records').append(article);
+  }
+}
+
+async function refresh(){
+  if(refreshInFlight) return;
+  refreshInFlight=true;
+  try{
+    state=await api('status');
+    if(!cardsBuilt) buildCards(state.platforms);
+    if(!profileLoaded) await loadProfile();
+    else if(state.jobType && state.jobType!==currentJobType) applyJobTypeUi(state.jobType);
+    if(!scheduleLoaded && state.scheduleConfig) applyScheduleForm(state.scheduleConfig);
+    if(!modelConfigLoaded) await loadModelConfig();
+
+    const sc=state.scheduleConfig||{startTime:'07:00',endTime:'17:00',dailyTarget:200};
+    const modeLabel=state.jobTypeLabel||(jobTypeMeta[currentJobType]?.label||'实习');
+    $('banner').textContent='求职投递工作台 · '+modeLabel+'模式 · '+(state.schedule?.enabled?'每日定时已启用':'每日定时已停用')
+      +'\n真实发送：'+(state.sendingEnabled?'已开放，按平台简历和验收状态限制':'锁定')
+      +'；模型：'+(state.modelEnabled?(state.model?.model||'已开启')+'（'+(state.model?.speed||'')+'）':'关闭，当前可只读采集')
+      +'\n异常桌面通知：'+(state.notificationsEnabled?'已开启':'未开启')
+      +'\n运行时段：'+(state.deadline?('开发截止 '+new Date(state.deadline).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})):('每日 '+sc.startTime+'—'+sc.endTime+'（可在下方自由调整）'))+(state.deadlineStopped?'（已截止）':'');
+
+    $('schedulePlan').textContent=formatSchedulePlan(sc);
+    const target=state.dailyDeliveryTarget, s=state.schedule;
+    const activeTotal=state.platforms.filter(p=>!(p.blockedReason&&p.blockedReason.includes('仅支持实习岗位'))).length||1;
+    $('scheduleStatus').textContent=(s.enabled?'每日定时已启用':'每日定时未启用')+'；运行 '+Object.keys(s.active||{}).length+'/'+activeTotal+' 个活跃平台，等待 '+(s.pending||[]).length+' 轮。'
+      +(target?' 今日合计已确认有效投递 '+target.confirmed+' 份；'+(target.target>0?(target.exceeded?'已超过 '+target.target+' 份上限，停止新增发送。':'当日上限 '+target.target+' 份。'):'当日不限总额。'):'');
+
+    const modelCheckLabels={not_run:'尚未执行',checking:'进行中',passed:'通过',failed:'未通过'};
+    const st=state.model?.selfTest||{};
+    $('modelStatus').textContent='当前生效模型：'+state.model.model+' · '+(state.model.speed||'')
+      +'；正在判断 '+(state.model.active||0)+'，排队 '+(state.model.waiting||0)+'。连接：'
+      +((state.model.connectionReady??state.model.ready)?'正常':'未就绪')+'；岗位理解自检：'+(modelCheckLabels[st.state]||'尚未执行')+'。';
+
+    renderReadiness();
+    $('enableSchedule').disabled=!!s.enabled||state.deadlineStopped;
+    $('disableSchedule').disabled=!s.enabled;
+    $('saveProfile').disabled=state.deadlineStopped;
+
+    const currentRecPlat=$('recordPlatform').value;
+    for(const p of state.platforms){
+      syncCardFields(p, false);
+      const queued=(s.pending||[]).some(j=>j.platform===p.id&&!j.retryAttempt);
+      $('status-'+p.id).textContent=(p.running?'运行中：':queued?'排队中：':'状态：')+readable(p.progress)
+        +'\n'+(p.protectedAccount?'生产账号保护，开发版不开启登录/投递':readable(p.blockedReason||p.session.message))
+        +(p.round?.cacheHits?'\n本轮复用不符合结论：'+p.round.cacheHits+' 次':'')
+        +'\n浏览器：'+(p.browserMode==='visible'?'人工处理窗口（轮次暂缓）':p.browserMode==='background'?'普通Chrome后台运行（自动隐藏窗口）':'无界面后台运行')
+        +'\n简历：'+(p.config.resumeReady?'已人工确认':'未就绪，只能筛选')+'；真实投递验收：'+(p.liveVerified?'已通过':'待完成')+'；下一轮方式：'+(p.effectiveMode==='auto'?'自动投递':'只筛选')
+        +(s.recoveries?.[p.id]?'\n故障重试：已失败 '+(s.recoveries[p.id].failedRetries||0)+' 次；下次 '+new Date(s.recoveries[p.id].nextAt).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):'');
+
+      const vis=p.browserMode==='visible';
+      const dBtn=$('display-'+p.id);
+      if(dBtn){ dBtn.dataset.visible=String(vis); dBtn.textContent=vis?'完成验证，切回后台':'登录 / 过验证'; dBtn.className=vis?'ok':'secondary'; }
+      const pBtn=$('pause-'+p.id); if(pBtn) pBtn.classList.toggle('hidden', !p.running&&!queued);
+      const modeBlocked=!!p.blockedReason&&p.blockedReason.includes('仅支持实习岗位');
+      const rBtn=$('resume-'+p.id); if(rBtn) rBtn.classList.toggle('hidden', p.running||!p.blockedReason||modeBlocked||vis);
+      const cardEl=$('card-'+p.id); if(cardEl) cardEl.classList.toggle('mode-paused', modeBlocked);
+      for(const b of $('card-'+p.id).querySelectorAll('button')){
+        if(b.dataset.kind==='pause') b.disabled=!p.running&&!queued;
+        else if(b.dataset.kind==='resume') b.disabled=p.running||!p.blockedReason||modeBlocked||vis||state.deadlineStopped;
+        else if(b.dataset.kind==='session'||b.dataset.kind==='display'||b.dataset.kind==='start')
+          b.disabled=p.running||queued||p.protectedAccount||!state.liveEnabled||state.deadlineStopped||modeBlocked||(b.dataset.kind==='start'&&!!p.blockedReason);
+        else b.disabled=state.deadlineStopped;
+      }
+      if(p.id===currentRecPlat && p.round?.id && p.round.id!==lastActiveRoundId){
+        lastActiveRoundId=p.round.id;
+        await loadRounds();
+      }
+    }
+
+    await renderRecords();
+
+    const events=await api('events');
+    const slice=events.slice(0, 30);
+    const evSig=JSON.stringify(slice.map(e=>[e.id,e.at,e.message]));
+    if(evSig!==lastEventsSignature){
+      lastEventsSignature=evSig;
+      $('events').replaceChildren();
+      for(const e of slice){
+        $('events').append(element('p', new Date(e.at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})+' · '+(state.platforms.find(p=>p.id===e.platform)?.label||'工作台服务')+' · '+readable(e.message)));
+      }
+    }
+  } finally {
+    refreshInFlight=false;
+  }
+}
+
+// Track dirty state on profile & model fields
+for(const id of ['resumeText','targetDirections','excludedDirections','constraintsText','cities','companyBlacklist','greeting','minDailySalary','minMonthlySalaryK','maxCompanyApplicationsPerDay']){
+  $(id).addEventListener('input', ()=>{
+    profileDirty=true;
+    $('profileStatus').className='';
+    $('profileStatus').textContent='内容已改动，请核对后点击“保存共同资料”';
+  });
+}
+for(const id of ['modelProvider','modelNameInput','modelApiBase','modelApiKey','modelCliPath','modelCliArgs']){
+  $(id).addEventListener('input', ()=>{ modelDirty=true; });
+}
+
+$('modelProvider').onchange=()=>{
+  modelDirty=true;
+  toggleModelFields();
+  updateClearKeyBtn(false);
+  $('modelOptionsNote').textContent='';
+  const sel=$('modelSelect'); sel.replaceChildren();
+  const opt=element('option','点击“拉取可用模型列表”获取选项'); opt.value=''; sel.append(opt);
+};
+$('modelSelect').onchange=()=>{ if($('modelSelect').value){ $('modelNameInput').value=$('modelSelect').value; modelDirty=true; } };
+$('fetchModelOptions').onclick=fetchModelOptions;
+
+$('saveModelConfig').onclick=()=>action(async()=>{
+  const payload={
+    provider:$('modelProvider').value,
+    model:$('modelNameInput').value.trim(),
+    apiBase:$('modelApiBase').value.trim(),
+    apiKey:$('modelApiKey').value,
+    cliPath:$('modelCliPath').value.trim(),
+    cliArgs:$('modelCliArgs').value.trim()
+  };
+  const saved=await api('model-config', {method:'PUT', ...json(payload)});
+  $('modelApiKey').value='';
+  $('modelApiKey').placeholder=saved.hasApiKey?'已保存加密密钥（留空则保留原密钥）':'远程 HTTPS API 必填；本机 HTTP 可留空';
+  updateClearKeyBtn(!!saved.hasApiKey);
+  modelDirty=false;
+  $('modelConfigStatus').className='';
+  $('modelConfigStatus').textContent='已热切换为 '+saved.provider+' / '+(saved.model||'默认模型')+'（无需重启）。建议点击“测试模型连接”确认可用。';
+  $('modelCheckResult').textContent='';
+  showToast('模型已热切换为 '+(saved.model||saved.provider));
+});
+
+$('clearApiKeyBtn').onclick=()=>action(async()=>{
+  if(!confirm('确认清除本机已保存的 API 密钥？')) return;
+  const saved=await api('model-config', {method:'PUT', ...json({
+    provider:$('modelProvider').value,
+    model:$('modelNameInput').value.trim(),
+    apiBase:$('modelApiBase').value.trim(),
+    clearApiKey:true
+  })});
+  updateClearKeyBtn(!!saved.hasApiKey);
+  $('modelApiKey').placeholder='远程 HTTPS API 必填；本机 HTTP 可留空';
+  $('modelConfigStatus').textContent='已清除本机保存的 API 密钥';
+});
+
+$('testModel').onclick=()=>action(async()=>{
+  if(modelDirty && !confirm('模型表单有尚未保存的改动，点击“确定”将继续测试当前已生效的旧配置（建议先点“保存并立即切换模型”）。')) return;
+  const b=$('testModel'); b.disabled=true;
+  $('modelCheckResult').className='';
+  $('modelCheckResult').textContent='正在测试模型连接与正反样例判断，请稍候…';
+  try{
+    const r=await api('model-check', {method:'POST'});
+    const pos=r.sample||{}, neg=r.negativeSample||{};
+    $('modelCheckResult').className='';
+    $('modelCheckResult').textContent='自检通过：正向样例='+pos.decision+'（'+readable(pos.reason||'')+'）；负向样例='+neg.decision+'（'+readable(neg.reason||'')+'）。可开始运行筛选轮次。';
+    showToast('模型连接与正反样例自检通过');
+  }catch(e){
+    $('modelCheckResult').className='error';
+    $('modelCheckResult').textContent='自检未通过：'+readable(e.message);
+    throw e;
+  }finally{ b.disabled=false; }
+});
+
+$('schedFreqMode').onchange=toggleFreqFields;
+$('daysAll').onclick=()=>{ for(const box of $('schedDays').querySelectorAll('input[type=checkbox]')) box.checked=true; };
+$('daysWork').onclick=()=>{ for(const box of $('schedDays').querySelectorAll('input[type=checkbox]')) box.checked=Number(box.value)<=5; };
+$('saveScheduleConfig').onclick=()=>action(async()=>{
+  const days=[...$('schedDays').querySelectorAll('input[type=checkbox]:checked')].map(b=>Number(b.value));
+  const payload={
+    startTime:$('schedStartTime').value, endTime:$('schedEndTime').value, daysOfWeek:days,
+    frequencyMode:$('schedFreqMode').value, cooldownMinutes:Number($('schedCooldown').value),
+    intervalMinutes:Number($('schedInterval').value), dailyTarget:Number($('schedDailyTarget').value)
+  };
+  const saved=await api('schedule-config', {method:'PUT', ...json(payload)});
+  applyScheduleForm(saved);
+  $('scheduleConfigStatus').textContent='定时设置已保存并立即生效：'+formatSchedulePlan(saved);
+  showToast('定时设置已保存');
+});
+
+for(const b of $('jobTypeBar').querySelectorAll('.mode-btn')){
+  b.onclick=()=>action(async()=>{
+    const mode=b.dataset.mode;
+    if(mode===currentJobType) return;
+    if(profileDirty && !confirm('当前求职资料有未保存的改动，切换模式前建议先点“保存共同资料”。确认直接切换？')) return;
+    await api('profile', {method:'PUT', ...json({jobType:mode})});
+    await loadProfile();
+    state=await api('status');
+    for(const p of state.platforms) syncCardFields(p, true);
+    $('notice').textContent='已切换为「'+jobTypeMeta[mode].label+'」模式（已自动保存上一模式预设，并载入本模式设置）';
+  });
+}
+
+$('importResumeBtn').onclick=()=>action(async()=>{
+  const file=$('resumeFileImport').files[0];
+  if(!file) throw Error('请先选择本地简历文件（PDF / DOCX / TXT / MD）');
+  const form=new FormData(); form.append('file', file);
+  const res=await api('resume-text', {method:'POST', body:form});
+  $('resumeText').value=res.text||'';
+  $('confirmed').checked=false;
+  profileDirty=true;
+  $('resumeImportStatus').textContent=res.note||'已提取文本，请核对后保存';
+  $('profileStatus').textContent='已导入简历文本并取消勾选“我已核对”，请检查无误后勾选并保存';
+});
+
+$('saveProfile').onclick=()=>action(async()=>{
+  const c={jobType:currentJobType};
+  for(const k of ['resumeText','targetDirections','excludedDirections','constraintsText','greeting']) c[k]=$(k).value;
+  c.cities=$('cities').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  c.companyBlacklist=$('companyBlacklist').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  c.minDailySalary=Number($('minDailySalary').value)||0;
+  c.minMonthlySalaryK=Number($('minMonthlySalaryK').value)||0;
+  c.maxCompanyApplicationsPerDay=Number($('maxCompanyApplicationsPerDay').value)||0;
+  c.allowNegotiableSalary=$('allowNegotiableSalary').checked;
+  c.confirmed=$('confirmed').checked;
+  c.autoConfirmReview=$('autoConfirmReview').checked;
+  for(const k of ['shixisengArrival','shixisengPeriod','shixisengResumeType']) c[k]=$(k).value;
+  c.shixisengDays=Number($('shixisengDays').value)||0;
+  await api('profile', {method:'PUT', ...json(c)});
+  profileDirty=false;
+  $('profileStatus').textContent='已保存，下一轮生效；当前模式预设已同步记忆';
+  showToast('共同求职资料已保存');
+});
+
+$('enableSchedule').onclick=()=>action(()=>api('schedule', {method:'PUT', ...json({enabled:true})}));
+$('disableSchedule').onclick=()=>action(()=>api('schedule', {method:'PUT', ...json({enabled:false})}));
+$('pauseAll').onclick=()=>action(async()=>{
+  if(!confirm('确认立即停止所有运行中的轮次并停用每日定时？')) return;
+  await api('pause-all', {method:'POST'});
+  $('notice').textContent='已停止全部运行轮次并停用每日定时';
+});
+
+$('recordPlatform').onchange=()=>action(async()=>{ await loadRounds(); await renderRecords(true); });
+$('recordRound').onchange=()=>action(()=>renderRecords(true));
+$('recordFilter').onchange=()=>renderRecords(true);
+$('recordSearch').oninput=()=>renderRecords(true);
+$('refresh').onclick=()=>action(async()=>{ await loadRounds(); await renderRecords(true); });
+
+$('uploadResumeImage').onclick=()=>action(async()=>{
+  const file=$('resumeImageFile').files[0];
+  if(!file) throw Error('请选择图片简历');
+  const form=new FormData(); form.append('file', file);
+  await api('resume-image', {method:'POST', body:form});
+  await loadResumeImageMeta();
+  showToast('BOSS 图片简历已保存');
+});
+$('deleteResumeImage').onclick=()=>action(async()=>{
+  if(!confirm('确认删除已保存的 BOSS 图片简历？')) return;
+  await api('resume-image', {method:'DELETE'});
+  await loadResumeImageMeta();
+  showToast('已删除 BOSS 图片简历');
+});
+
+function todayBeijing(){
+  const fmt=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'});
+  return fmt.format(new Date());
+}
+$('reportDate').value=todayBeijing();
+
+$('loadReportBtn').onclick=()=>action(async()=>{
+  const d=$('reportDate').value||todayBeijing();
+  const r=await api('daily-report?date='+encodeURIComponent(d));
+  $('reportOutput').textContent=r.markdown||'';
+  $('reportOutput').classList.remove('hidden');
+  $('copyReportBtn').classList.remove('hidden');
+  $('reportStatus').textContent='已汇总 '+r.date+'（'+r.jobTypeLabel+'模式）：确认投递 '+r.totalDelivered+' 份，筛选 '+r.totalScreened+' 个候选。';
+});
+$('saveReportBtn').onclick=()=>action(async()=>{
+  const d=$('reportDate').value||todayBeijing();
+  const r=await api('daily-report/save?date='+encodeURIComponent(d), {method:'POST'});
+  $('reportOutput').textContent=r.markdown||'';
+  $('reportOutput').classList.remove('hidden');
+  $('copyReportBtn').classList.remove('hidden');
+  $('reportStatus').textContent='日报已保存到：'+r.savedMarkdownPath;
+  showToast('日报已保存到本地目录');
+});
+$('copyReportBtn').onclick=async()=>{
+  try{
+    await navigator.clipboard.writeText($('reportOutput').textContent||'');
+    showToast('已复制日报 Markdown');
+  }catch{ showToast('复制失败，请手动选中复制', true); }
+};
+
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) refresh().catch(()=>{}); });
+loadResumeImageMeta();
+refresh().then(loadRounds).catch(e=>$('notice').textContent=readable(e.message));
+setInterval(()=>{ if(!document.hidden) refresh().catch(e=>$('notice').textContent=readable(e.message)); }, 3000);
+</script>
+</body>
+</html>

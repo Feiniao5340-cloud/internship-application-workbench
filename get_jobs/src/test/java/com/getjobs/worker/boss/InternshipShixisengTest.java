@@ -94,7 +94,7 @@ class InternshipShixisengTest {
         String html=detail(true,"测试公司","投个简历").replace("sessionStorage.submits=String(Number(sessionStorage.submits||0)+1);this.textContent='已投递'","this.nextElementSibling.style.display='block'")
             +"<div style='display:none'>"+nativeForm()+"</div>";
         route(html);
-        JSONObject c=InternshipPolicy.defaults().put("shixisengResumeConfirmed",true).put("shixisengArrival","一周内").put("shixisengDays",5).put("shixisengPeriod","3-6个月").put("shixisengResumeType","attachment");
+        JSONObject c=InternshipPolicy.defaults().put("shixisengResumeConfirmed",true).put("shixisengArrival","一周内");
         assertTrue(sxs.deliver(c,"native",entry(),boss,()->false));
         assertEquals("attachment",store.get("native").getJSONObject("nativeForm").getString("resumeType"));
         assertEquals(5,store.get("native").getJSONObject("nativeForm").getInt("days"));
@@ -104,7 +104,7 @@ class InternshipShixisengTest {
         boss.setContent(nativeForm());
         assertThrows(IllegalStateException.class,()->InternshipShixiseng.prepareNativeForm(InternshipPolicy.defaults(),boss,boss.locator(".el-dialog")));
         boss.locator(".user-resume").last().evaluate("e=>e.remove()");
-        assertThrows(IllegalStateException.class,()->InternshipShixiseng.prepareNativeForm(InternshipPolicy.defaults().put("shixisengArrival","一周内").put("shixisengDays",5).put("shixisengPeriod","3-6个月").put("shixisengResumeType","attachment"),boss,boss.locator(".el-dialog")));
+        assertThrows(IllegalStateException.class,()->InternshipShixiseng.prepareNativeForm(InternshipPolicy.defaults().put("shixisengArrival","一周内"),boss,boss.locator(".el-dialog")));
         assertEquals("确认投递",boss.locator(".common-deliver__footer .btn").innerText());
     }
     @Test void noLoginOrWrongIdentityNeverSubmits() {
